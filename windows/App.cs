@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+[assembly: AssemblyTitle("TrackMeManny")]
+[assembly: AssemblyProduct("TrackMeManny")]
+[assembly: AssemblyVersion("1.0.3.0")]
+
+static class Program {
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+    public static string Local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrackMeManny"), Lib = Path.Combine(Local, "lib-1");
+
+    public static byte[] Inside(string name) { using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) { if (s == null) return null; var b = new byte[s.Length]; int k = 0, r; while ((r = s.Read(b, k, b.Length - k)) > 0) k += r; return b; } }
+    /// The window component travels inside the exe and is unpacked once.
+    public static void Unpack() { Directory.CreateDirectory(Lib); foreach (var n in new[] { "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll" }) { string f = Path.Combine(Lib, n); byte[] b = Inside(n); if (!File.Exists(f) || new FileInfo(f).Length != b.Length) File.WriteAllBytes(f, b); } }
+
+    [STAThread] static void Main() {
+        bool first; using (new Mutex(true, "TrackMeManny-one", out first)) {
+            if (!first) { foreach (var p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName)) if (p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); } return; }
+            try { SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }
+            Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+            try { Unpack(); AppDomain.CurrentDomain.AssemblyResolve += (o, e) => { string f = Path.Combine(Lib, new AssemblyName(e.Name).Name + ".dll"); return File.Exists(f) ? Assembly.LoadFrom(f) : null; }; Open(); }
+            catch (Exception e) { MessageBox.Show("TrackMeManny couldn't start.\n\n" + e.Message, "TrackMeManny"); }
+        }
+    }
+    [MethodImpl(MethodImplOptions.NoInlining)] static void Open() { Application.Run(new Window()); }
+}
+
+class Window : Form {
+    readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
+    readonly Store store = new Store(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrackMeManny"));
+    readonly BlockingCollection<Action> files = new BlockingCollection<Action>(); readonly Thread worker;
+    readonly ConcurrentDictionary<string, TaskAnswer> asks = new ConcurrentDictionary<string, TaskAnswer>(); int askId; Link server; bool loaded;
+    class TaskAnswer { public string Text; public readonly ManualResetEventSlim Done = new ManualResetEventSlim(); }
+    static JavaScriptSerializer Json() { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }; }
+
+    public Window() {
+        Text = "TrackMeManny"; BackColor = Color.White; StartPosition = FormStartPosition.CenterScreen; float z; using (var g = CreateGraphics()) z = g.DpiX / 96f; var r = Screen.PrimaryScreen.WorkingArea;
+        Size = new Size(Math.Min((int)(1180 * z), r.Width), Math.Min((int)(820 * z), r.Height)); MinimumSize = new Size((int)(400 * z), (int)(560 * z)); try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+        Controls.Add(web); worker = new Thread(() => { foreach (var a in files.GetConsumingEnumerable()) a(); }); worker.Start(); Load += Begin;
+        /* Finish saving before leaving. */
+        FormClosed += (o, e) => { if (server != null) server.Dispose(); files.CompleteAdding(); worker.Join(5000); };
+        Activated += (o, e) => { if (loaded) Js("hostEvent('resume','','')"); };
+    }
+    async void Begin(object o, EventArgs e) {
+        try {
+            CoreWebView2Environment.SetLoaderDllFolderPath(Program.Lib);
+            await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Local, "window")));
+            var c = web.CoreWebView2; var s = c.Settings; s.AreDevToolsEnabled = false; s.IsStatusBarEnabled = false; s.AreBrowserAcceleratorKeysEnabled = false; s.IsPasswordAutosaveEnabled = false; s.IsGeneralAutofillEnabled = false;
+            bool first = true; c.NavigationStarting += (a, n) => { if (first) first = false; else n.Cancel = true; }; c.NewWindowRequested += (a, n) => n.Handled = true; c.WebMessageReceived += Message;
+            web.NavigateToString(Encoding.UTF8.GetString(Program.Inside("app.html")));
+        } catch (WebView2RuntimeNotFoundException) { MessageBox.Show("Windows is missing a part this app needs, called WebView2 Runtime. Get it free from Microsoft: search \"WebView2 Runtime\" on microsoft.com, install it, then open TrackMeManny again.", "TrackMeManny"); Close(); }
+        catch (Exception x) { MessageBox.Show("TrackMeManny couldn't open its window.\n\n" + x.Message, "TrackMeManny"); Close(); }
+    }
+    void Js(string code) { try { BeginInvoke((Action)(() => { if (web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync(code); })); } catch (InvalidOperationException) { /* closing */ } }
+    static string Q(string s) { return Json().Serialize(s ?? ""); }
+    void Reply(string id, bool ok, string text) { Js("hostReply(" + Q(id) + "," + (ok ? "true" : "false") + "," + Q(text) + ")"); }
+
+    void Message(object o, CoreWebView2WebMessageReceivedEventArgs e) {
+        var m = Json().Deserialize<Dictionary<string, object>>(e.TryGetWebMessageAsString()); string id = (string)m["id"], name = (string)m["name"]; var a = ((System.Collections.IEnumerable)m["args"]).Cast<object>().Select(x => (string)x).ToArray(); loaded = true;
+        if (name == "saveDoc") { SaveDoc(id, a); return; }
+        Action work = () => { try { Reply(id, true, Work(name, a)); } catch (Exception x) { Reply(id, false, x.Message); } };
+        if (name == "send" || name == "find") ThreadPool.QueueUserWorkItem(_ => work()); else if (name == "answer") work(); else try { files.Add(work); } catch (InvalidOperationException) { }
+    }
+    string Work(string name, string[] a) {
+        switch (name) {
+            case "load": return store.Read("data"); case "loadPrev": return store.Read("data.prev"); case "save": store.Write("data", a[0]); return "ok";
+            case "seed": { var b = Program.Inside("seed.json"); return b == null ? "" : Encoding.UTF8.GetString(b); }
+            case "metaGet": return store.Read("meta"); case "metaSet": store.Write("meta", a[0]); return "ok";
+            case "photoList": return Json().Serialize(store.Photos()); case "photoGet": return store.Read(Store.Photo(a[0])); case "photoPut": store.Write(Store.Photo(a[0]), a[1]); return "ok";
+            case "send": using (var l = new Link(a[2])) return l.Send(a[0], int.Parse(a[1]), a[3]);
+            case "find": using (var l = new Link(a[0])) return Json().Serialize(l.Find().Select(p => new Dictionary<string, object> { { "host", p.host }, { "port", p.port }, { "name", p.name } }));
+            case "serve": if (server != null) server.Dispose(); server = new Link(a[0]); server.Serve(Ask); return "ok";
+            case "answer": { TaskAnswer t; if (asks.TryGetValue(a[0], out t)) { t.Text = a[1]; t.Done.Set(); } return "ok"; }
+            case "address": return string.Join(" or ", Link.Addresses().Select(x => x[0]).Take(2));
+            case "autoBackup": { string f = store.Read("backup"); if (f == "") return "none"; File.WriteAllText(f, a[0], new UTF8Encoding(false)); return "ok"; }
+            case "ready": case "exit": case "remind": return "ok"; default: throw new Exception("unknown " + name);
+        }
+    }
+    /// A phone or another PC asked something. The screens hold the data, so they answer.
+    string Ask(string text) { string id = Interlocked.Increment(ref askId).ToString(); var t = asks[id] = new TaskAnswer(); try { Js("hostEvent('ask'," + Q(id) + "," + Q(text) + ")"); if (!t.Done.Wait(20000)) throw new Exception("slow"); return t.Text; } finally { TaskAnswer x; asks.TryRemove(id, out x); } }
+    void SaveDoc(string id, string[] a) {
+        using (var d = new SaveFileDialog { FileName = a[0], Filter = a[1] == "text/csv" ? "CSV file|*.csv" : "TrackMeManny backup|*.json", OverwritePrompt = true }) {
+            if (d.ShowDialog(this) != DialogResult.OK) { Reply(id, true, "cancel"); return; } string f = d.FileName;
+            files.Add(() => { try { File.WriteAllText(f, a[2], new UTF8Encoding(false)); if (a[3] == "backup") store.Write("backup", f); Reply(id, true, "ok"); } catch { Reply(id, false, "bad"); } });
+        }
+    }
+}

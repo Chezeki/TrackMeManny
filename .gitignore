@@ -1,0 +1,7 @@
+out/
+seed.json
+*.jks
+*PRIVATE*
+*backup*.json
+*.apk
+*.exe

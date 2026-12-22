@@ -1,0 +1,460 @@
+/* Money logic shared by every device. No screens and no device calls in here, so it can be tested alone.
+   All amounts are whole centavos. Every record is {id, u: time changed, k: kind, ...}. Deleted records stay as {del:1}. */
+(function (root) {
+'use strict';
+const C = {};
+const pad = n => String(n).padStart(2, '0');
+C.iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+C.day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+C.addDays = (s, n) => { const d = C.day(s); d.setDate(d.getDate() + n); return C.iso(d); };
+C.diff = (a, b) => Math.round((C.day(b) - C.day(a)) / 864e5);
+C.money = (c, dec) => {
+  const neg = c < 0; c = Math.abs(Math.round(c)); const cents = c % 100;
+  return (neg ? '\u2212' : '') + '₱' + Math.floor(c / 100).toLocaleString('en-US') + (dec === false || (!cents && !dec) ? '' : '.' + pad(cents));
+};
+C.toCents = v => { const n = Number(String(v).replace(/[₱,\s]/g, '').replace(/^php/i, '')); return isFinite(n) ? Math.round(n * 100) : NaN; };
+
+/* Started from the Expense Master tab of the original sheet, then sorted: Fun Stuff and Medical stand on their own. */
+C.CATS = {
+  Food: ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Drink', 'Cafe / Coffee', 'Ingredients/Seasonings', 'Meats/Eggs/Frozen'],
+  Groceries: ['Ingredients/Seasonings', 'Meats/Eggs/Frozen', 'Fruits/Vegetables', 'Juices/Sodas/Etc.', 'Drink', 'Hardware/Tools'],
+  Bills: ['Electricity Bill', 'Water Bill', 'Wifi', 'Data/Mobile Network', 'Rent / Apartment', 'LPG Cylinder'],
+  Transport: ['Grab/Indrive', 'Jeep', 'LRT/MRT', 'Bus Tickets'],
+  'Fun Stuff': ['Games', 'Hangouts', 'Movies/Concerts', 'Hobbies'],
+  Medical: ['Medicines', 'Doctor Consultation', 'Dental', 'Hospital'],
+  'Personal Care': ['Laundry', 'Skin Care', 'Haircut', 'Nails/Massage', 'Gym', 'Nic'],
+  Shopping: ['Clothes', 'Gadgets', 'Kitchenware', 'Hardware/Tools', 'Online Orders'],
+  Subscriptions: ['Apps', 'Streaming', 'Storage'],
+  School: ['Printing', 'Books', 'Supplies', 'Fees'],
+  Travel: ['Flight Tickets', 'Train Tickets', 'Bus Tickets', 'Miscellaneous'],
+  Investments: ['Savings', 'Stocks/Funds'],
+  Miscellaneous: ['Gifts', 'Emergency Expense', 'Miscellaneous']
+};
+/* The sheet's longer names, and names from earlier drafts, all land on one short name. */
+const SAME = { 'restaurant - breakfast': 'Breakfast', 'restaurant - lunch': 'Lunch', 'restaurant - dinner': 'Dinner', 'juices/sodas/ect.': 'Juices/Sodas/Etc.', 'self care (laundry, skin care, nic)': 'Laundry/Skin Care/Nic', 'self care (haircut/nails/massage,teeth)': 'Haircut/Nails/Massage/Teeth',
+  'rent / apartment emi': 'Rent / Apartment', 'broadband bill': 'Wifi', drinks: 'Drink', 'meal prep': 'Ingredients/Seasonings', electricity: 'Electricity Bill', water: 'Water Bill', 'mobile data': 'Data/Mobile Network', other: 'Miscellaneous' };
+C.tidy = x => { const v = { ...x }; if (v.sub && SAME[v.sub.toLowerCase()]) v.sub = SAME[v.sub.toLowerCase()]; if (v.cat === 'Monthly Fixed') v.cat = 'Bills'; const n = (v.note || '').toLowerCase();
+  if (v.cat === 'Health') v.cat = 'Medical';
+  if (v.cat === 'Fun' || v.sub === 'Fun Stuff') { v.cat = 'Fun Stuff'; v.sub = /hsr|welkin|acheron|\bbp\b|genshin|steam|game/.test(n) ? 'Games' : /hang ?out|tribute|booth/.test(n) ? 'Hangouts' : 'Hobbies'; }
+  if (v.sub === 'Movie/Concert Tickets') { v.cat = 'Fun Stuff'; v.sub = 'Movies/Concerts'; }
+  /* The sheet kept several kinds of self care in one option. The note says which; if it doesn't, the old name stays. */
+  if (/^(Laundry\/Skin|Haircut\/Nails)/.test(v.sub || '')) { if (/dental|dentist/.test(n)) { v.cat = 'Medical'; v.sub = 'Dental'; } else { const to = /laundry/.test(n) ? 'Laundry' : /haircut|gupit/.test(n) ? 'Haircut' : /\bgym\b/.test(n) ? 'Gym' : ''; if (to) { v.cat = 'Personal Care'; v.sub = to; } } }
+  if (v.tags) { if (v.tags.length) v.f = { ...v.f, Note: v.tags.join(', ') }; delete v.tags; } return v; };
+/* Fixed, Variable or Investment. Your own choice for a subcategory wins, then its category's, then the usual. */
+C.typeOf = (cat, sub, s) => { if (!cat) return 'Variable'; const a = s && sub && live(s, cat, sub), b = s && live(s, cat, ''); return (a && a.ty) || (b && b.ty) || usualType(cat, sub); };
+const usualType = (cat, sub) => cat === 'Investments' ? 'Investment' : cat === 'Subscriptions' || /^(Rent|LPG)/.test(sub || '') ? 'Fixed' : 'Variable';
+C.starter = () => [
+  { id: 'w_cash', u: 1, k: 'wallet', name: 'Cash', o: 1 },
+  { id: 'w_gcash', u: 1, k: 'wallet', name: 'GCash', o: 2 }
+];
+
+/* ---------- store: a plain {id: record} object ---------- */
+C.list = (s, k) => Object.values(s).filter(r => r.k === k && !r.del);
+C.newer = (a, b) => !b || a.u > b.u || (a.u === b.u && JSON.stringify(a) > JSON.stringify(b));
+C.valid = r => r && typeof r === 'object' && typeof r.id === 'string' && /^[\w-]{1,64}$/.test(r.id) && typeof r.u === 'number' && isFinite(r.u) && r.u < 4e12 &&
+  (r.del === 1 || (['tx', 'wallet', 'budget', 'bill', 'debt', 'pay', 'goal', 'save', 'photo', 'set', 'cat', 'pot', 'rel'].includes(r.k) &&
+   ['amt', 'target', 'cush', 'fee', 'start', 'each'].every(f => r[f] === undefined || Number.isSafeInteger(r[f])) &&
+   ['date', 'from', 'to', 'next'].every(f => r[f] === undefined || r[f] === '' || /^\d{4}-\d\d-\d\d$/.test(r[f])) &&
+   (r.k !== 'tx' || (r.date && r.amt !== undefined && r.t)) && (r.k !== 'wallet' || r.name) && (r.cov === undefined || (r.cov && typeof r.cov === 'object' && typeof r.cov.who === 'string')) && (r.alloc === undefined || (r.alloc && typeof r.alloc === 'object' && Object.values(r.alloc).every(n => Number.isSafeInteger(n) && n >= 0))) && (r.k !== 'pot' || r.name) &&
+   (r.k !== 'cat' || (r.cat && (!r.into || (typeof r.into.cat === 'string' && typeof r.into.sub === 'string')))) &&
+   ['name', 'note', 'cat', 'sub', 'who', 'src', 'ty'].every(f => r[f] === undefined || typeof r[f] === 'string') &&
+   (r.rate === undefined || (typeof r.rate === 'number' && r.rate >= 0 && r.rate <= 100)) &&
+   (r.tags === undefined || (Array.isArray(r.tags) && r.tags.every(t => typeof t === 'string'))) &&
+   (r.f === undefined || (r.f && typeof r.f === 'object' && Object.values(r.f).every(t => typeof t === 'string')))));
+C.merge = (s, recs) => { let n = 0; for (const r of recs) if (C.valid(r) && C.newer(r, s[r.id])) { s[r.id] = r; n++; } return n; };
+C.index = s => { const o = {}; for (const id in s) o[id] = s[id].u; return o; };
+/* What each side is missing. Equal times are sent both ways so ties settle the same everywhere. */
+C.answer = (s, msg) => {
+  if (msg.t === 'index') {
+    const send = [], need = [];
+    for (const id in s) { const u = msg.idx[id]; if (u === undefined || s[id].u > u) send.push(s[id]); }
+    for (const id in msg.idx) if (!s[id] || msg.idx[id] > s[id].u) need.push(id);
+    return { t: 'diff', send, need };
+  }
+  if (msg.t === 'put') return { t: 'ok', n: C.merge(s, msg.recs || []) };
+  return { t: 'huh' };
+};
+
+/* ---------- wallets and banks ---------- */
+/* Nothing is linked to a real account. You say what's in it, and from then on it's worked out from what you log.
+   "adj" = you typed the real amount: anything dated earlier, or logged earlier the same day, is already inside it.
+   hist = brought in from an old tracker: counts as spending, doesn't touch wallet balances.
+   Interest: rate is % a year, worked out daily on that day's balance, added daily or at month end. tax = 20% withheld. */
+C.PLACES = {
+  'E-wallets': ['GCash', 'Maya', 'GrabPay', 'ShopeePay', 'Coins.ph', 'PayPal'],
+  Banks: ['BDO', 'BPI', 'Metrobank', 'UnionBank', 'Landbank', 'Security Bank', 'RCBC', 'PNB', 'China Bank', 'EastWest'],
+  'Digital banks': ['Maya Savings', 'GoTyme', 'MariBank', 'CIMB', 'Tonik', 'UNO Digital Bank', 'GSave'],
+  Cash: ['Cash', 'Alkansya', 'Emergency cash']
+};
+C.moves = (s, only) => {
+  const ev = {}; for (const w of C.list(s, 'wallet')) if (!only || w.id === only) ev[w.id] = [];
+  const add = (w, r, n) => { if (ev[w]) ev[w].push({ date: r.date, c: r.c || 0, n }); };
+  for (const x of C.list(s, 'tx')) {
+    if (x.hist) continue;
+    if (x.t === 'out') add(x.w, x, -x.amt); else if (x.t === 'in') add(x.w, x, x.amt);
+    else if (x.t === 'adj') { if (ev[x.w]) ev[x.w].push({ date: x.date, c: x.c || 0, set: x.amt }); }
+    else if (x.t === 'move') { add(x.w, x, -x.amt - (x.fee || 0)); add(x.w2, x, x.amt); }
+  }
+  for (const d of C.list(s, 'debt')) add(d.w, d, d.dir === 'owed' ? -d.amt : d.amt);
+  for (const p of C.list(s, 'pay')) { const d = s[p.debt]; if (d && !d.del) add(p.w, p, d.dir === 'owed' ? p.amt : -p.amt); }
+  for (const g of C.list(s, 'save')) { const t = s[g.goal]; if (t && !t.del) add(g.w, g, -g.amt); }
+  for (const id in ev) ev[id].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.c - b.c);
+  return ev;
+};
+C.replay = (w, ev, today, keepDays) => {
+  const line = []; let bal = 0, earned = 0, pend = 0, i = 0;
+  if (!w.rate && !keepDays) { for (const e of ev) if (e.date <= today) bal = e.set !== undefined ? e.set : bal + e.n; return { bal, earned: 0, pending: 0, line }; }
+  if (!ev.length) return { bal: 0, earned: 0, pending: 0, line };
+  const daily = (w.rate || 0) / 36500 * (w.tax ? 0.8 : 1); let d = ev[0].date;
+  if (C.diff(d, today) > 4000) d = C.addDays(today, -4000);
+  for (; d <= today; d = C.addDays(d, 1)) {
+    while (i < ev.length && ev[i].date <= d) { const e = ev[i++]; if (e.set !== undefined) { bal = e.set; } else bal += e.n; }
+    /* Today isn't over, so it hasn't earned yet. */
+    if (daily && d < today && d >= (w.since || '')) {
+      if (bal > 0) pend += bal * daily;
+      if (w.cred === 'day' || C.addDays(d, 1).slice(8) === '01') { const n = Math.floor(pend + 1e-4); bal += n; earned += n; pend -= n; }
+    }
+    if (keepDays) line.push([d, bal]);
+  }
+  return { bal, earned, pending: Math.max(0, Math.floor(pend + 1e-4)), line };
+};
+C.wallets = (s, today) => { const ev = C.moves(s); return C.list(s, 'wallet').sort((a, b) => (a.o || 9) - (b.o || 9) || (a.name < b.name ? -1 : 1)).map(w => ({ ...w, ...C.replay(w, ev[w.id], today) })); };
+C.balances = (s, today) => Object.fromEntries(C.wallets(s, today).map(w => [w.id, w.bal]));
+C.walletLine = (s, id, today) => C.replay(s[id], C.moves(s, id)[id] || [], today, true).line;
+/* What it would grow to if nothing goes in or out. */
+C.project = (w, bal, months) => {
+  const r = (w.rate || 0) / 100 * (w.tax ? 0.8 : 1), n = w.cred === 'day' ? 365 : 12;
+  return Math.round(bal * Math.pow(1 + r / n, n * months / 12));
+};
+
+/* ---------- search ---------- */
+/* Every word has to match something: note, category, wallet, tag, amount, date, or one of your own details.
+   "with:sam" looks only inside the detail called With. */
+const MONTHS = 'january february march april may june july august september october november december'.split(' ');
+C.haystack = (s, x) => {
+  const f = x.f || {}, d = C.day(x.date);
+  return [x.note, x.cat, x.sub, x.src, x.ty, (s[x.w] || {}).name, (s[x.w2] || {}).name, ...Object.entries(f).map(([k, v]) => k + ' ' + v),
+    x.date, MONTHS[d.getMonth()], String(d.getDate()), (x.amt / 100).toFixed(2), x.t === 'in' ? 'income money in' : x.t === 'move' ? 'transfer' : '', x.cov ? 'paid back by ' + x.cov.who : '', x.pot && s[x.pot] ? s[x.pot].name + ' pot' : '', x.photo ? 'receipt photo' : '', x.nb ? 'not in budget' : ''].join(' \u0002 ').toLowerCase();
+};
+C.search = (s, q, opt) => {
+  opt = opt || {}; const parts = (q || '').toLowerCase().match(/[^\s:"]+:"[^"]*"|"[^"]*"|\S+/g) || [];
+  return C.list(s, 'tx').filter(x => {
+    if (x.t === 'adj' && !opt.all) return false;
+    if (opt.t && x.t !== opt.t) return false; if (opt.cat && x.cat !== opt.cat) return false; if (opt.sub && x.sub !== opt.sub) return false; if (opt.ty && (x.t !== 'out' || (x.ty || C.typeOf(x.cat, x.sub, s)) !== opt.ty)) return false; if (opt.w && x.w !== opt.w && x.w2 !== opt.w) return false;
+    if (opt.ym && x.date.slice(0, 7) !== opt.ym) return false;
+    if (!parts.length) return true;
+    const hay = C.haystack(s, x);
+    return parts.every(p => {
+      const m = p.match(/^([^:]+):(.+)$/), un = v => v.replace(/"/g, '');
+      if (m && x.f) for (const k in x.f) if (k.toLowerCase() === m[1] && x.f[k].toLowerCase().includes(un(m[2]))) return true;
+      if (m) return hay.includes(un(p)) ;
+      const cmp = p.match(/^([<>])₱?(\d[\d,]*)$/); if (cmp) { const n = C.toCents(cmp[2]); return cmp[1] === '>' ? x.amt > n : x.amt < n; }
+      return hay.includes(un(p).replace(/^₱/, '').replace(/^(\d+),(\d{3})/, '$1$2'));
+    });
+  }).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.c || b.u) - (a.c || a.u) || (a.id < b.id ? 1 : -1));
+};
+/* The detail names and answers used before, for suggestions. */
+C.details = s => { const o = {}; for (const x of C.list(s, 'tx')) for (const k in x.f || {}) (o[k] = o[k] || new Set()).add(x.f[k]); return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, [...v]])); };
+/* Your own categories and subcategories. A "cat" record adds one, hides one (hide), or says where it moved (into). */
+C.catId = (cat, sub) => 'c_' + C.hash(cat.toLowerCase() + '\n' + (sub || '').toLowerCase());
+C.catRec = (cat, sub, o) => ({ id: C.catId(cat, sub), k: 'cat', cat, sub: sub || '', ...o });
+const live = (s, cat, sub) => { const r = s[C.catId(cat, sub)]; return r && !r.del ? r : null; };
+/* Follows renames and moves, so "lunch" still lands right after Food becomes something else. */
+C.follow = (s, g) => { let { cat, sub } = g; for (let i = 0; i < 8; i++) { const a = sub && live(s, cat, sub), b = live(s, cat, ''); if (a && a.hide && a.into) ({ cat, sub } = a.into); else if (b && b.hide && b.into) cat = b.into.cat; else break; }
+  const c = live(s, cat, ''), u = sub && live(s, cat, sub); return { ...g, cat: c ? c.cat : cat, sub: u ? u.sub : sub }; };
+C.hidden = (s, cat, sub) => { const a = live(s, cat, ''), b = sub ? live(s, cat, sub) : null; return !!((a && a.hide) || (b && b.hide)); };
+C.cats = (s, all) => {
+  const o = {}, add = (c, u) => { if (!c || (!all && C.hidden(s, c, ''))) return; const a = live(s, c, ''), b = u && live(s, c, u); if (a && !a.hide) c = a.cat; if (b && !b.hide) u = b.sub; o[c] = o[c] || []; if (u && !o[c].includes(u) && (all || !C.hidden(s, c, u))) o[c].push(u); };
+  for (const c in C.CATS) { add(c); for (const u of C.CATS[c]) add(c, u); }
+  for (const r of C.list(s, 'cat')) if (!r.hide) add(r.cat, r.sub);
+  for (const x of C.list(s, 'tx')) if (x.t === 'out') add(x.cat, x.sub);
+  return o;
+};
+/* Renames or moves one. Every expense and bill under it goes along. Gives back the records to save. */
+C.recat = (s, from, to) => {
+  const tyOf = (c, u) => { const r = live(s, c, u); return r && r.ty ? { ty: r.ty } : {}; };
+  const out = [], hit = x => x.cat === from.cat && (!from.sub || x.sub === from.sub), same = C.catId(from.cat, from.sub) === C.catId(to.cat, to.sub);
+  for (const x of [...C.list(s, 'tx'), ...C.list(s, 'bill')]) if (hit(x)) out.push({ ...x, cat: to.cat, sub: from.sub ? to.sub : x.sub });
+  if (!from.sub) for (const u of C.cats(s)[from.cat] || []) out.push(C.catRec(to.cat, u, tyOf(from.cat, u)));
+  if (!same) out.push(C.catRec(from.cat, from.sub, { hide: 1, into: { cat: to.cat, sub: to.sub || '' } }));
+  out.push(C.catRec(to.cat, to.sub, tyOf(from.cat, from.sub))); if (to.sub && !C.cats(s)[to.cat]) out.push(C.catRec(to.cat, ''));
+  return [...new Map(out.map(r => [r.id, r])).values()];
+};
+C.findCat = (cats, q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean), out = []; if (!w.length) return out; for (const c in cats) { if (w.every(z => c.toLowerCase().includes(z))) out.push({ cat: c, sub: '' }); for (const u of cats[c]) if (w.every(z => (c + ' ' + u).toLowerCase().includes(z)) && w.some(z => u.toLowerCase().includes(z))) out.push({ cat: c, sub: u }); } return out; };
+/* Most used first, with recent ones counting more: a use loses half its weight every 30 days. */
+C.ranked = (s, today) => {
+  const all = C.cats(s), c = {}, k = {};
+  for (const x of C.list(s, 'tx')) if (x.t === 'out' && x.cat && !x.miss) { const w = Math.pow(0.5, Math.max(0, C.diff(x.date, today)) / 30); c[x.cat] = (c[x.cat] || 0) + w; const key = x.cat + '\n' + (x.sub || ''); k[key] = (k[key] || 0) + w; }
+  const by = (list, f) => list.map((v, i) => [v, f(v) || 0, i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(v => v[0]), own = s.set_cats && !s.set_cats.del && s.set_cats.order || {};
+  /* The top three go by use. The rest keep your own order, or the usual one. New ones go last. */
+  const mine = (list, key) => { const o = Array.isArray(own[key]) ? own[key] : [], at = v => { const i = o.indexOf(v); return i < 0 ? 999 : i; }; return list.map((v, i) => [v, at(v), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(v => v[0]); };
+  const cats = mine(Object.keys(all), ''), subs = {}; for (const v of cats) subs[v] = mine(all[v], v);
+  return { cats, subs, top: by(cats.filter(v => c[v]), v => c[v]).slice(0, 3), topSubs: Object.fromEntries(cats.map(v => [v, by(subs[v].filter(u => k[v + '\n' + u]), u => k[v + '\n' + u]).slice(0, 3)])) };
+};
+
+C.debts = s => {
+  const paid = {}; for (const p of C.list(s, 'pay')) paid[p.debt] = (paid[p.debt] || 0) + p.amt;
+  return C.list(s, 'debt').map(d => ({ ...d, left: d.amt - (paid[d.id] || 0) })).sort((a, b) => (b.left > 0) - (a.left > 0) || (a.date < b.date ? 1 : -1));
+};
+C.goals = s => {
+  const g = {}; for (const x of C.list(s, 'save')) g[x.goal] = (g[x.goal] || 0) + x.amt;
+  return C.list(s, 'goal').map(x => ({ ...x, saved: g[x.id] || 0 }));
+};
+
+/* ---------- money that isn't really yours ---------- */
+/* Paid back: an expense with cov {who} is covered by someone. Money in lists what it covers in alloc {expense id: amount}.
+   shut = they won't give the rest, so the rest is yours. Pot: money given for one thing. Money in and expenses point at it with pot.
+   Both sides stay in the totals, so they cancel out the way they do in a sheet. Only the allowance skips them. */
+C.paidBack = s => { const o = {}; for (const x of C.list(s, 'tx')) if (x.t === 'in' && x.alloc) for (const id in x.alloc) if (s[id] && !s[id].del) o[id] = (o[id] || 0) + x.alloc[id]; return o; };
+C.mine = (x, back) => x.nb || (x.pot && !x.cov) ? 0 : x.cov ? (x.cov.shut ? Math.max(0, x.amt - (back[x.id] || 0)) : 0) : x.amt;
+C.covered = s => { const p = C.paidBack(s); return C.list(s, 'tx').filter(x => x.t === 'out' && x.cov).map(x => ({ ...x, got: Math.min(x.amt, p[x.id] || 0), left: x.cov.shut ? 0 : Math.max(0, x.amt - (p[x.id] || 0)) })).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1); };
+/* Which waiting expenses add up to exactly this much? Fewest first. */
+C.exact = (list, amt) => { const l = list.slice(0, 18); for (let k = 1; k <= Math.min(5, l.length); k++) { const go = (i, left, pick) => { if (pick.length === k) return left === 0 ? pick : null; for (let j = i; j < l.length; j++) if (l[j].left <= left) { const r = go(j + 1, left - l[j].left, [...pick, l[j].id]); if (r) return r; } return null; }; const r = go(0, amt, []); if (r) return r; } return []; };
+/* Spreads the money over the picked expenses, oldest first. extra = more than they cost, short = still missing. */
+C.spread = (list, amt) => { const alloc = {}; let left = amt, short = 0; for (const x of list.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.amt - b.amt)) { const n = Math.min(left, x.left); if (n) alloc[x.id] = n; left -= n; short += x.left - n; } return { alloc, extra: left, short }; };
+C.pots = s => { const o = {}; for (const p of C.list(s, 'pot')) o[p.id] = { ...p, given: p.start || 0, used: 0, out: 0 }; for (const x of C.list(s, 'tx')) if (x.pot && o[x.pot]) { if (x.t === 'in') o[x.pot].given += x.amt; else if (x.t === 'out' && !x.cov) o[x.pot].used += x.amt; } for (const r of C.list(s, 'rel')) if (o[r.pot]) o[r.pot].out += r.amt; return Object.values(o).map(p => { const left = p.given - p.used - p.out; return { ...p, left, months: p.each ? Math.floor(Math.max(0, left) / p.each) : null }; }); };
+
+/* ---------- bills ---------- */
+C.nextDue = (b, from) => {
+  const d = C.day(from);
+  if (b.every === 'week') return C.addDays(from, 7);
+  const months = b.every === 'year' ? 12 : 1, day = b.day || d.getDate();
+  const t = new Date(d.getFullYear(), d.getMonth() + months, 1, 12), last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+  t.setDate(Math.min(day, last)); return C.iso(t);
+};
+C.bills = s => C.list(s, 'bill').filter(b => b.next).sort((a, b) => a.next < b.next ? -1 : a.next > b.next ? 1 : 0);
+C.dueIn = (b, to) => { let n = 0, d = b.next; while (d && d <= to && n < 60) { n++; if (b.every === 'once') break; d = C.nextDue(b, d); } return n; };
+/* What paying a bill logs, and where its next due date lands. */
+C.billTx = (s, b, o) => ({ k: 'tx', t: 'out', cat: b.cat || 'Bills', sub: b.sub || '', note: b.name, w: b.w, bill: b.id, ty: b.ty || C.typeOf(b.cat || 'Bills', b.sub, s), nb: b.nb, pot: b.pot, cov: b.cov, amt: b.amt, ...o });
+/* Bills with auto on log themselves on the due date. Every device works out the same id and time, so two devices never log it
+   twice, and anything you changed or deleted afterwards stays that way. */
+C.autoPay = (s, today) => {
+  const out = [];
+  for (const b0 of C.bills(s)) { let b = b0; for (let n = 0; b.auto && b.amt > 0 && b.next && b.next <= today && n < 120; n++) {
+    const at = +C.day(b.next); out.push({ ...C.billTx(s, b, { date: b.next }), id: 'au_' + b.id.slice(0, 40) + '_' + b.next.replace(/-/g, ''), u: at, c: at, auto: 1 });
+    b = { ...b, next: b.every === 'once' ? '' : C.nextDue(b, b.next), u: b.u + 1 };
+  } if (b !== b0) out.push(b); }
+  return JSON.parse(JSON.stringify(out));
+};
+/* When you last typed a wallet's real amount. */
+C.lastCount = s => C.list(s, 'tx').filter(x => x.t === 'adj').map(x => x.date).sort().pop() || '';
+C.reminders = (s, now) => {
+  const out = [], w = s.set_count;
+  if (w && !w.del && w.day >= 0) for (let i = 0; i < 2; i++) { const d = new Date(now); d.setHours(19, 0, 0, 0); d.setDate(d.getDate() + (w.day - d.getDay() + 7) % 7 + (i * 7)); if (+d <= now) d.setDate(d.getDate() + 14); if (!out.some(x => x.at === +d)) out.push({ id: 'count' + i, at: +d, title: 'Count your money', body: 'Two minutes now, no mystery later' }); }
+  for (const b of C.bills(s)) for (const [off, word] of [...(b.rem === 0 ? [] : [[-(b.rem || 1), (b.rem || 1) === 1 ? 'tomorrow' : 'in ' + b.rem + ' days']]), [0, 'today']]) {
+    const d = C.day(C.addDays(b.next, off)); d.setHours(9, 0, 0, 0);
+    if (+d > now && +d < now + 45 * 864e5) out.push({ id: b.id + off, at: +d, title: b.name + ' is due ' + word, body: b.auto ? 'It logs itself: ' + C.money(b.amt) : b.amt ? 'Around ' + C.money(b.amt) : 'Tap to log it when it\'s paid' });
+  }
+  return out.sort((a, b) => a.at - b.at).slice(0, 40);
+};
+
+/* One month's checklist: what's paid and what still needs paying. Late bills from before stay on this month's list. */
+C.billMonth = (s, ym, today) => {
+  const last = C.addDays(C.nextDue({ every: 'month', day: 1 }, ym + '-01'), -1), now = today.slice(0, 7), due = [];
+  for (const b of C.bills(s)) for (let d = b.next, n = 0; d && d <= last && n < 60; n++) { if (d.slice(0, 7) === ym || (ym === now && d < today)) due.push({ bill: b, date: d }); if (b.every === 'once') break; d = C.nextDue(b, d); }
+  const paid = C.list(s, 'tx').filter(x => x.bill && x.t === 'out' && x.date.slice(0, 7) === ym).sort((a, b) => a.date < b.date ? -1 : 1);
+  return { due: due.sort((a, b) => a.date < b.date ? -1 : 1), paid, toPay: due.reduce((n, x) => n + (x.bill.amt || 0), 0), done: paid.reduce((n, x) => n + x.amt, 0) };
+};
+
+/* ---------- safe to spend ---------- */
+C.missing = (s, from, to) => C.list(s, 'tx').filter(x => x.miss && x.t === 'out' && !x.nb && x.date >= from && x.date <= to).reduce((n, x) => n + x.amt, 0);
+/* What an allowance period really cost you, after what others cover. */
+C.spentMine = (s, from, to) => { const p = C.paidBack(s); return C.list(s, 'tx').filter(x => x.t === 'out' && x.date >= from && x.date <= to).reduce((n, x) => n + C.mine(x, p), 0); };
+C.budgetNow = (s, today) => C.list(s, 'budget').filter(b => b.from <= today && today <= b.to).sort((a, b) => a.from < b.from ? 1 : a.from > b.from ? -1 : b.u - a.u)[0] || null;
+C.safe = (s, today) => {
+  const b = C.budgetNow(s, today); if (!b) return null;
+  const back = C.paidBack(s); let spent = 0, todaySpent = 0;
+  for (const x of C.list(s, 'tx')) if (x.t === 'out' && x.date >= b.from && x.date <= b.to) { const n = C.mine(x, back); spent += n; if (x.date === today && !x.bill) todaySpent += n; }
+  for (const x of C.list(s, 'save')) if (s[x.goal] && !s[x.goal].del && x.date >= b.from && x.date <= b.to) spent += x.amt;
+  let bills = 0; for (const x of C.bills(s)) if (!x.nb && !x.cov && !x.pot) bills += (x.amt || 0) * C.dueIn(x, b.to);
+  /* The cushion covers missing money and utang that never got paid. Whatever isn't used stays set aside. */
+  const missing = C.missing(s, b.from, b.to), cushion = Math.max(0, (b.cush || 0) - missing);
+  /* Never more than what's really there: every wallet, minus the pots. Only once real amounts have been typed. */
+  const plan = b.amt - spent - bills - cushion, wallets = C.wallets(s, today).reduce((n, w) => n + w.bal, 0), pots = C.pots(s).reduce((n, p) => n + Math.max(0, p.left), 0), real = wallets - pots - bills - cushion;
+  const capped = !!C.lastCount(s) && real < plan, days = C.diff(today, b.to) + 1, left = capped ? real : plan, perDay = Math.floor((left + todaySpent) / days);
+  return { budget: b, spent, bills, missing, cushion, plan, wallets, pots, capped, left, days, perDay, todaySpent, today: perDay - todaySpent, tomorrow: days > 1 ? Math.floor(left / (days - 1)) : 0 };
+};
+/* The banknote whose color the day wears. */
+C.note = c => c >= 100000 ? 1000 : c >= 50000 ? 500 : c >= 20000 ? 200 : c >= 10000 ? 100 : c >= 5000 ? 50 : 20;
+
+/* ---------- monthly recap ---------- */
+C.recap = (s, ym) => {
+  const tx = C.list(s, 'tx').filter(x => x.date.slice(0, 7) === ym), out = tx.filter(x => x.t === 'out'), sum = a => a.reduce((n, x) => n + x.amt, 0);
+  const cats = {}, days = {}, types = {};
+  for (const x of out) { cats[x.cat] = (cats[x.cat] || 0) + x.amt; days[x.date] = (days[x.date] || 0) + x.amt; const t = x.ty || C.typeOf(x.cat, x.sub, s); types[t] = (types[t] || 0) + x.amt; }
+  const big = Object.entries(days).sort((a, b) => b[1] - a[1])[0];
+  return { ym, in: sum(tx.filter(x => x.t === 'in')), out: sum(out), n: out.length, types,
+    cats: Object.entries(cats).sort((a, b) => b[1] - a[1]), days,
+    top: out.slice().sort((a, b) => b.amt - a.amt)[0] || null, bigDay: big ? { date: big[0], amt: big[1] } : null };
+};
+/* The Yearly Summary tab: every month's income, the three types, the total and what's left. */
+C.year = (s, y) => {
+  const row = ym => { const r = C.recap(s, ym), t = k => r.types[k] || 0; return { ym, in: r.in, fixed: t('Fixed'), variable: t('Variable'), invest: t('Investment'), out: r.out, net: r.in - r.out }; }, rows = Array.from({ length: 12 }, (_, i) => row(y + '-' + pad(i + 1)));
+  return { rows, total: rows.reduce((a, r) => { for (const k in a) a[k] += r[k]; return a; }, { in: 0, fixed: 0, variable: 0, invest: 0, out: 0, net: 0 }) };
+};
+C.months = s => [...new Set(C.list(s, 'tx').filter(x => x.t === 'out' || x.t === 'in').map(x => x.date.slice(0, 7)))].sort();
+
+/* ---------- quick add ---------- */
+const DICT = [
+  [/\b(almusal|breakfast|agahan|tapsilog|silog)\b/, 'Food', 'Breakfast'], [/\b(lunch|tanghalian)\b/, 'Food', 'Lunch'], [/\b(dinner|hapunan)\b/, 'Food', 'Dinner'],
+  [/\b(merienda|snacks?|chips|siomai|kwek|turon|bread)\b/, 'Food', 'Snacks'], [/\b(coffee|kape|starbucks|matcha|latte|cafe)\b/, 'Food', 'Cafe / Coffee'],
+  [/\b(c2|milk ?tea|soda|coke|juice|water bottle|energy drink|monster|sola|pocari)\b/, 'Food', 'Drink'],
+  [/\b(meralco|melarco\w*|electric\w*|kuryente)\b/, 'Bills', 'Electricity Bill'], [/\b(water bill|maynilad|manila water)\b/, 'Bills', 'Water Bill'], [/\b(wi-?fi|internet|pldt|converge)\b/, 'Bills', 'Wifi'],
+  [/\b(load|data|globe|smart|dito)\b/, 'Bills', 'Data/Mobile Network'], [/\b(rent|upa|condo dues)\b/, 'Bills', 'Rent / Apartment'],
+  [/\b(grab ?food|foodpanda|jollibee|jabee|mcdo\w*|kfc|mang inasal|chowking|ribshack|samgyup\w*|ramen|pizza|burger)\b/, 'Food', null],
+  [/\b(grab|indrive|angkas|joyride|taxi)\b/, 'Transport', 'Grab/Indrive'], [/\b(jeep\w*|tricycle|trike)\b/, 'Transport', 'Jeep'], [/\b(lrt|mrt|beep)\b/, 'Transport', 'LRT/MRT'], [/\b(bus)\b/, 'Transport', 'Bus Tickets'],
+  [/\b(grocer\w*|puregold|sm market|palengke|alfamart|7-?11|7-?eleven)\b/, 'Groceries', 'Ingredients/Seasonings'],
+  [/\b(laundry|labada)\b/, 'Personal Care', 'Laundry'], [/\b(haircut|gupit)\b/, 'Personal Care', 'Haircut'], [/\b(nails|massage)\b/, 'Personal Care', 'Nails/Massage'], [/\b(gym)\b/, 'Personal Care', 'Gym'], [/\b(dentist|dental)\b/, 'Medical', 'Dental'],
+  [/\b(gamot|medicine|meds|biogesic|mercury drug|watsons)\b/, 'Medical', 'Medicines'], [/\b(checkup|doctor|clinic)\b/, 'Medical', 'Doctor Consultation'],
+  [/\b(print\w*|photocopy|xerox)\b/, 'School', 'Printing'], [/\b(books?|textbook)\b/, 'School', 'Books'], [/\b(tuition)\b/, 'School', 'Fees'],
+  [/\b(movie|cinema|concert|tickets?)\b/, 'Fun Stuff', 'Movies/Concerts'], [/\b(hsr|genshin|steam|game|battle ?pass|top ?up|welkin|gacha)\b/, 'Fun Stuff', 'Games'],
+  [/\b(shopee|lazada|tiktok shop)\b/, 'Shopping', 'Online Orders'], [/\b(clothes|shirt|shoes|pants)\b/, 'Shopping', 'Clothes'],
+  [/\b(netflix|spotify|youtube premium|disney)\b/, 'Subscriptions', 'Streaming'], [/\b(google one|icloud|claude|chatgpt)\b/, 'Subscriptions', 'Apps'],
+  [/\b(gift|regalo)\b/, 'Miscellaneous', 'Gifts']
+];
+const STOP = new Set('the and for with from yung ang ng sa na ko ako para just some again also more that this fuck fucking shit ass really good'.split(' '));
+const words = t => (t || '').toLowerCase().match(/[a-z0-9ñ]{3,}/g) || [];
+C.guess = (s, note, hour) => { const g = C.follow(s, rawGuess(s, note, hour)); return C.hidden(s, g.cat, g.sub) ? { cat: 'Miscellaneous', sub: 'Miscellaneous', unsure: true } : g; };
+const rawGuess = (s, note, hour) => {
+  const t = ' ' + (note || '').toLowerCase() + ' ';
+  const meal = hour < 10 ? 'Breakfast' : hour < 15 ? 'Lunch' : hour < 18 ? 'Snacks' : 'Dinner';
+  /* Something named the same way before wins: people repeat themselves. */
+  const mine = words(note).filter(w => !STOP.has(w)), score = {};
+  if (mine.length) {
+    const txs = C.list(s, 'tx').filter(x => x.t === 'out' && x.cat);
+    for (const w of mine) {
+      const hits = {}; let n = 0;
+      for (const x of txs) if (words(x.note).includes(w)) { const key = x.cat + '\n' + (x.sub || ''); hits[key] = (hits[key] || 0) + (x.hist ? 1 : 2); n += x.hist ? 1 : 2; }
+      for (const key in hits) score[key] = (score[key] || 0) + hits[key] / n * Math.min(n, 4);
+    }
+  }
+  const best = Object.entries(score).sort((a, b) => b[1] - a[1])[0];
+  for (const [re, cat, sub] of DICT) if (re.test(t)) return { cat, sub: sub || meal };
+  if (best && best[1] >= 1) { const [cat, sub] = best[0].split('\n'); return { cat, sub }; }
+  return { cat: 'Miscellaneous', sub: 'Miscellaneous', unsure: true };
+};
+const MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+C.findDate = (t, today) => {
+  let m;
+  if ((m = t.match(/\b(yesterday|kahapon)\b/i))) return { date: C.addDays(today, -1), cut: m[0] };
+  if ((m = t.match(/\b(today|ngayon)\b/i))) return { date: today, cut: m[0] };
+  if ((m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})\b/i)) || (m = t.match(/\b(\d{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i))) {
+    const a = isNaN(m[1]) ? [m[1], m[2]] : [m[2], m[1]], y = +today.slice(0, 4), mo = MON.indexOf(a[0].slice(0, 3).toLowerCase()) + 1, d = +a[1];
+    if (d < 1 || d > new Date(y, mo, 0).getDate()) return { date: today };
+    let v = y + '-' + pad(mo) + '-' + pad(d); if (v > today) v = (y - 1) + v.slice(4); return { date: v, cut: m[0] };
+  }
+  return { date: today };
+};
+C.parse = (text, s, today, hour, lastWallet) => {
+  let t = ' ' + text.replace(/\s+/g, ' ').trim() + ' '; if (!t.trim()) return null;
+  let cashIn = false; t = t.replace(/\bcash ?-?in\b/i, () => { cashIn = true; return ' '; });
+  const dt = C.findDate(t, today); if (dt.cut) t = t.replace(dt.cut, ' ');
+  /* The amount: a number with a peso sign, or else the biggest one ("24 chicken 483" is 483). */
+  const re = /(^|\s)([+₱]|php ?|p)?\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k)?(?=\s|$)/gi; let m, nums = [];
+  while ((m = re.exec(t))) { nums.push({ raw: m[0], sign: m[2] && m[2] !== '+', c: Math.round(Number(m[3].replace(/,/g, '') + (m[4] || '')) * (m[5] ? 1000 : 1) * 100) }); re.lastIndex = m.index + m[0].length; }
+  const pick = nums.filter(n => n.sign)[0] || nums.slice().sort((a, b) => b.c - a.c)[0];
+  if (!pick || !pick.c || pick.c > 1e11) return { missing: 'amount' };
+  const plus = /^\s*\+/.test(t); t = t.replace(pick.raw, ' ').replace(/^\s*\+/, ' ');
+  /* Wallets, in the order they're written. */
+  const ws = C.list(s, 'wallet'), found = [];
+  for (const w of ws.slice().sort((a, b) => b.name.length - a.name.length)) {
+    const pat = w.name.toLowerCase().replace(/[^a-z0-9ñ]/g, '').split('').join('[- ]?'); if (!pat) continue;
+    const r = new RegExp('(^|[^a-z0-9-])(' + pat + ')(?![a-z0-9])', 'i'), x = t.match(r);
+    if (x) { found.push({ w, at: x.index }); t = t.replace(r, (q, a, b) => a + '\u0001'.repeat(b.length)); }
+  }
+  found.sort((a, b) => a.at - b.at);
+  const low = t.toLowerCase(), between = found.length > 1 ? low.slice(found[0].at, found[1].at) : '';
+  const clean = x => x.replace(/\u0001+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.:–-]+|[\s,:–-]+$/g, '').replace(/\s(via|using|with|sa|from|to|on|in|thru)$/i, '').replace(/^(for|sa|via|using|from)\s/i, '').trim();
+  const byName = n => ws.find(w => w.name.toLowerCase().replace(/[^a-z]/g, '') === n), def = byName('cash') || ws[0], w1 = found[0] && found[0].w;
+  const base = { date: dt.date, amt: pick.c, w: (w1 || s[lastWallet] && !s[lastWallet].del && s[lastWallet] || def || {}).id };
+  const isMove = cashIn || /\b(transfer|withdr[ae]w|deposit|move)\b/.test(low) || (found.length > 1 && /\b(to|papunta)\b|->/.test(between));
+  if (isMove && ws.length > 1) {
+    let a = found[0] && found[0].w, b = found[1] && found[1].w;
+    if (/withdr/.test(low)) { a = [a, b].find(x => x && x !== def) || ws.find(x => x !== def); b = def; }
+    else if ((cashIn || /deposit/.test(low)) && a && !b) { b = a; a = def === b ? ws.find(x => x !== b) : def; }
+    else if (a && !b) { if (/\bto\s*\u0001/.test(low)) { b = a; a = ws.find(x => x !== b); } else b = ws.find(x => x !== a); }
+    else if (!a) { a = ws.find(x => x !== def); b = def; }
+    if (a && b && a !== b) return { k: 'tx', t: 'move', date: dt.date, amt: pick.c, w: a.id, w2: b.id, note: '' };
+  }
+  let dm;
+  if ((dm = low.match(/\b(lent|pinautang|pautang|pahiram|pinahiram)\b/)) || (dm = low.match(/\bowes( me)?\b/))) return { k: 'debt', dir: 'owed', ...base, ...who(clean(cutWord(t, dm))) };
+  if ((dm = low.match(/\b(i owe|owe|utang( ko)?( kay)?|borrowed|humiram|hiram)\b/))) return { k: 'debt', dir: 'owe', ...base, ...who(clean(cutWord(t, dm))) };
+  const note = clean(t);
+  if (plus || /\b(allowance|baon|salary|sahod|received|refund|reimburse\w*|bigay|cashback)\b/.test(low) || /\bfrom (mom|dad|mama|papa|mommy|daddy|ate|kuya|lola|lolo|tita|tito)\b/.test(low))
+    return { k: 'tx', t: 'in', ...base, note, allowance: /\b(allowance|baon)\b/.test(low) || undefined };
+  const g = C.guess(s, note, hour);
+  return { k: 'tx', t: 'out', ...base, cat: g.cat, sub: g.sub, note, unsure: g.unsure };
+};
+const cutWord = (t, m) => t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length);
+const who = r => { const p = r.replace(/^(to|kay|from|si|me|ko)\s/i, '').split(' '); const n = p.shift() || ''; return { who: n ? n[0].toUpperCase() + n.slice(1) : '', note: p.join(' ').replace(/^(for|sa)\s/i, '') }; };
+
+/* ---------- spreadsheet in and out ---------- */
+C.csvRows = t => {
+  const rows = []; let row = [], cell = '', q = false; t = t.replace(/^\uFEFF/, '');
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); } return rows;
+};
+C.hash = t => { let a = 0x811c9dc5, b = 0x1234567; for (const ch of t) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul(b ^ c, 2246822519) >>> 0; } return a.toString(36) + b.toString(36); };
+const anyDate = v => {
+  v = (v || '').trim(); let m;
+  const mk = (y, mo, d) => mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(y, mo, 0).getDate() ? y + '-' + pad(mo) + '-' + pad(d) : null;
+  if ((m = v.match(/^(\d{4})-(\d\d?)-(\d\d?)/))) return mk(+m[1], +m[2], +m[3]);
+  if ((m = v.match(/^(\d\d?)[ -]([a-z]{3})[a-z]*[ -,]+(\d{4})$/i))) return mk(+m[3], MON.indexOf(m[2].toLowerCase()) + 1, +m[1]);
+  if ((m = v.match(/^([a-z]{3})[a-z]* (\d\d?),? (\d{4})$/i))) return mk(+m[3], MON.indexOf(m[1].toLowerCase()) + 1, +m[2]);
+  if ((m = v.match(/^(\d\d?)\/(\d\d?)\/(\d{4})$/))) return mk(+m[3], +m[1], +m[2]);
+  return null;
+};
+const walletKey = n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+/* Reads the Daily Expenses or Income tab. The same row always gets the same id, so importing twice adds nothing. */
+C.fromCsv = (text, s, now) => {
+  const rows = C.csvRows(text), hi = rows.findIndex(r => r.some(c => /^\s*date\s*$/i.test(c)) && r.some(c => /^\s*amount/i.test(c)));
+  if (hi < 0) return { error: 'This file has no Date and Amount columns. Export the Daily Expenses or Income tab as CSV.' };
+  const head = rows[hi].map(c => c.trim().toLowerCase()), col = re => head.findIndex(h => re.test(h));
+  const at = { date: col(/^date$/), amt: col(/^amount/), cat: col(/^category/), sub: col(/^expense name/), ty: col(/^type/), acc: col(/^account/), src: col(/^income source|^source/), note: col(/^notes?$/) };
+  const income = at.src >= 0 && at.cat < 0, recs = [], seen = {}, wallets = {}; let bad = 0;
+  for (const w of C.list(s, 'wallet')) wallets[walletKey(w.name)] = w.id;
+  for (const r of rows.slice(hi + 1)) {
+    const g = i => i >= 0 ? (r[i] || '').replace(/\s+/g, ' ').trim() : '', amt = C.toCents(g(at.amt) || 'x'), date = anyDate(g(at.date));
+    if (!amt) { if (g(at.date) && isNaN(amt) && g(at.amt)) bad++; continue; }
+    if (!date || !(amt > 0)) { bad++; continue; }
+    const acc = g(at.acc), wk = walletKey(acc); let w = wallets[wk];
+    if (acc && !w) { w = wallets[wk] = 'w_' + wk; recs.push({ id: w, u: now, k: 'wallet', name: acc, o: 9 }); }
+    const note = g(at.note), key = [income ? 'i' : 'o', date, amt, note.toLowerCase(), wk].join('|'), n = seen[key] = (seen[key] || 0) + 1;
+    const x = { id: 'imp_' + C.hash(key + '|' + n), u: now, k: 'tx', t: income ? 'in' : 'out', date, amt, note, hist: 1 };
+    if (income) x.src = g(at.src); else { x.cat = g(at.cat) || 'Miscellaneous'; x.sub = g(at.sub); x.ty = g(at.ty) || 'Variable'; if (w) x.w = w; }
+    recs.push(income ? x : C.follow(s, C.tidy(x)));
+  }
+  const fresh = recs.filter(r => !s[r.id]);
+  return { recs: fresh, added: fresh.filter(r => r.k === 'tx').length, same: recs.length - fresh.length, bad, income };
+};
+C.toCsv = s => {
+  /* A note starting with = + - @ would run as a formula in a spreadsheet, so it gets a quote in front. */
+  const q = v => { v = String(v == null ? '' : v); if (/^[=+\-@\t]/.test(v) && isNaN(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const name = id => s[id] && s[id].name || '', rows = [['Date', 'Kind', 'Category', 'Expense Name', 'Type', 'Amount', 'Account', 'To account', 'Notes', ...Object.keys(C.details(s))]], keys = Object.keys(C.details(s));
+  for (const x of C.list(s, 'tx').sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    rows.push([x.date, { out: 'Expense', in: 'Income', move: 'Transfer', adj: 'Balance fix' }[x.t], x.cat || '', x.sub || x.src || '', x.t === 'out' ? x.ty || C.typeOf(x.cat, x.sub, s) : '', (x.amt / 100).toFixed(2), name(x.w), name(x.w2), x.note || '', ...keys.map(k => (x.f || {})[k] || '')]);
+  return '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+};
+
+/* ---------- backup ---------- */
+C.backup = (s, today) => JSON.stringify({ app: 'trackmemanny', kind: 'backup', version: 1, made: today, recs: Object.values(s) });
+/* Restoring only fills in what's missing or older, so an old backup can't undo newer work. */
+C.restore = (text, s) => { let j; try { j = JSON.parse(text); } catch (e) { return { error: 'This isn\'t a TrackMeManny backup.' }; } if (!j || j.app !== 'trackmemanny' || !Array.isArray(j.recs)) return { error: 'This isn\'t a TrackMeManny backup.' }; const ok = j.recs.filter(C.valid), use = ok.filter(r => C.newer(r, s[r.id])); return { made: j.made, recs: use, n: use.filter(r => r.k === 'tx' && !r.del).length, bad: j.recs.length - ok.length }; };
+
+/* ---------- for Central Hub, later ---------- */
+/* A small read-only summary another app could show. Nothing sends it anywhere yet: see docs in README. */
+C.hubFeed = (s, today, now) => {
+  const f = C.safe(s, today), d = C.debts(s).filter(x => x.left > 0), sum = k => d.filter(x => x.dir === k).reduce((n, x) => n + x.left, 0);
+  return { app: 'trackmemanny', version: 1, made: new Date(now).toISOString(), currency: 'PHP',
+    safeToday: f ? f.today / 100 : null, budgetLeft: f ? f.left / 100 : null, budgetEnds: f ? f.budget.to : null,
+    bills: C.bills(s).filter(b => b.next <= C.addDays(today, 30)).map(b => ({ id: b.id, title: b.name, due: b.next, amount: b.amt ? b.amt / 100 : null })),
+    owedToMe: sum('owed') / 100, iOwe: sum('owe') / 100 };
+};
+root.Core = C; if (typeof module !== 'undefined') module.exports = C;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
