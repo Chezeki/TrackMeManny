@@ -241,9 +241,9 @@ C.lastCount = s => C.list(s, 'tx').filter(x => x.t === 'adj').map(x => x.date).s
 C.reminders = (s, now) => {
   const out = [], w = s.set_count;
   if (w && !w.del && w.day >= 0) for (let i = 0; i < 2; i++) { const d = new Date(now); d.setHours(19, 0, 0, 0); d.setDate(d.getDate() + (w.day - d.getDay() + 7) % 7 + (i * 7)); if (+d <= now) d.setDate(d.getDate() + 14); if (!out.some(x => x.at === +d)) out.push({ id: 'count' + i, at: +d, title: 'Count your money', body: 'Two minutes now, no mystery later' }); }
-  for (const b of C.bills(s)) for (const [off, word] of [...(b.rem === 0 ? [] : [[-(b.rem || 1), (b.rem || 1) === 1 ? 'tomorrow' : 'in ' + b.rem + ' days']]), [0, 'today']]) {
+  for (const b of C.bills(s)) for (const [off, word] of [...(b.rem === 0 || b.auto ? [] : [[-(b.rem || 1), (b.rem || 1) === 1 ? 'tomorrow' : 'in ' + b.rem + ' days']]), [0, 'today']]) {
     const d = C.day(C.addDays(b.next, off)); d.setHours(9, 0, 0, 0);
-    if (+d > now && +d < now + 45 * 864e5) out.push({ id: b.id + off, at: +d, title: b.name + ' is due ' + word, body: b.auto ? 'It logs itself: ' + C.money(b.amt) : b.amt ? 'Around ' + C.money(b.amt) : 'Tap to log it when it\'s paid' });
+    if (+d > now && +d < now + 45 * 864e5) out.push({ id: b.id + off, at: +d, name: b.name, due: b.next, title: b.name + (b.auto ? ' logs itself ' : ' is due ') + word, body: b.auto ? C.money(b.amt) + '. Check that the payment went through.' : b.amt ? 'Around ' + C.money(b.amt) : 'Tap to log it when it\'s paid' });
   }
   return out.sort((a, b) => a.at - b.at).slice(0, 40);
 };

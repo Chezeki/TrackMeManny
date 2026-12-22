@@ -1,5 +1,9 @@
 # Changes
 
+## 1.0.4
+- The reminder list shows the real due date and when you'll be reminded, so one bill no longer looks like two.
+- Bills that log themselves remind you once, on the day.
+
 ## 1.0.3
 - First public release, with no records inside.
 - "Safe to spend" never goes above what you really have after your pots.
