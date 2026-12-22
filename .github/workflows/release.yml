@@ -75,7 +75,7 @@ jobs:
           }
           for i in 1 2 3 4; do
             if flip; then ok=1; else ok=0; fi
-            adb logcat -d > log.txt; if grep -E "FATAL|Uncaught" log.txt; then exit 1; fi
+            adb logcat -d > log.txt; if grep -E "Process: ph\.trackmemanny\.app|chromium.*Uncaught" log.txt; then exit 1; fi
             [ $ok = 1 ] && { echo "dark mode works"; break; }
             grep -E "Killing .*ph.trackmemanny.app|has died.*trackmemanny|trackmemanny.*has died" log.txt || true
             grep -qE "Killing .*ph.trackmemanny.app.*in dying proc com.google" log.txt || { echo "closed or wrong color for some other reason"; exit 1; }
