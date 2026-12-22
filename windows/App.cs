@@ -70,7 +70,7 @@ class Window : Form {
         } catch (WebView2RuntimeNotFoundException) { MessageBox.Show("Windows is missing a part this app needs, called WebView2 Runtime. Get it free from Microsoft: search \"WebView2 Runtime\" on microsoft.com, install it, then open TrackMeManny again.", "TrackMeManny"); Close(); }
         catch (Exception x) { MessageBox.Show("TrackMeManny couldn't open its window.\n\n" + x.Message, "TrackMeManny"); Close(); }
     }
-    string[] Look() { try { var l = store.Read("look").Split('|'); if (l.Length == 2 && (l[0] == "auto" || l[0] == "light" || l[0] == "dark")) return l; } catch { } return new[] { "auto", "0" }; }
+    string[] Look() { try { var l = store.Read("look").Split(new[] { '|' }); if (l.Length == 2 && (l[0] == "auto" || l[0] == "light" || l[0] == "dark")) return l; } catch { } return new[] { "auto", "0" }; }
     void Js(string code) { try { BeginInvoke((Action)(() => { if (web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync(code); })); } catch (InvalidOperationException) { /* closing */ } }
     static string Q(string s) { return Json().Serialize(s ?? ""); }
     void Reply(string id, bool ok, string text) { Js("hostReply(" + Q(id) + "," + (ok ? "true" : "false") + "," + Q(text) + ")"); }
