@@ -1,5 +1,8 @@
 # Changes
 
+## 1.1.0
+- Dark mode. It follows your phone or Windows on its own, or pick On or Off in Everything, then Dark mode. Each device keeps its own choice.
+
 ## 1.0.4
 - The reminder list shows the real due date and when you'll be reminded, so one bill no longer looks like two.
 - Bills that log themselves remind you once, on the day.

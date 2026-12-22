@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><!-- Only the moment before the app draws; MainActivity picks the real one. --><resources><style name="App" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/night</item><item name="android:colorPrimary">#107C41</item><item name="android:colorAccent">#107C41</item></style></resources>

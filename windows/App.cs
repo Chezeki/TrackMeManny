@@ -17,7 +17,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TrackMeManny")]
 [assembly: AssemblyProduct("TrackMeManny")]
-[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 static class Program {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
@@ -42,6 +42,7 @@ static class Program {
 }
 
 class Window : Form {
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int what, ref int v, int size);
     readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
     readonly Store store = new Store(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrackMeManny"));
     readonly BlockingCollection<Action> files = new BlockingCollection<Action>(); readonly Thread worker;
@@ -52,21 +53,24 @@ class Window : Form {
     public Window() {
         Text = "TrackMeManny"; BackColor = Color.White; StartPosition = FormStartPosition.CenterScreen; float z; using (var g = CreateGraphics()) z = g.DpiX / 96f; var r = Screen.PrimaryScreen.WorkingArea;
         Size = new Size(Math.Min((int)(1180 * z), r.Width), Math.Min((int)(820 * z), r.Height)); MinimumSize = new Size((int)(400 * z), (int)(560 * z)); try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-        Controls.Add(web); worker = new Thread(() => { foreach (var a in files.GetConsumingEnumerable()) a(); }); worker.Start(); Load += Begin;
+        Controls.Add(web); string[] look = Look(); Tint(look[1] == "1"); worker = new Thread(() => { foreach (var a in files.GetConsumingEnumerable()) a(); }); worker.Start(); Load += Begin;
         /* Finish saving before leaving. */
         FormClosed += (o, e) => { if (server != null) server.Dispose(); files.CompleteAdding(); worker.Join(5000); };
         Activated += (o, e) => { if (loaded) Js("hostEvent('resume','','')"); };
     }
+    /// Colors the title bar and what shows behind the screens. Older Windows just keeps a light title bar.
+    void Tint(bool dark) { BackColor = dark ? Color.FromArgb(17, 24, 20) : Color.White; web.DefaultBackgroundColor = BackColor; int v = dark ? 1 : 0; try { DwmSetWindowAttribute(Handle, 20, ref v, 4); } catch { } }
     async void Begin(object o, EventArgs e) {
         try {
             CoreWebView2Environment.SetLoaderDllFolderPath(Program.Lib);
             await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Local, "window")));
             var c = web.CoreWebView2; var s = c.Settings; s.AreDevToolsEnabled = false; s.IsStatusBarEnabled = false; s.AreBrowserAcceleratorKeysEnabled = false; s.IsPasswordAutosaveEnabled = false; s.IsGeneralAutofillEnabled = false;
             bool first = true; c.NavigationStarting += (a, n) => { if (first) first = false; else n.Cancel = true; }; c.NewWindowRequested += (a, n) => n.Handled = true; c.WebMessageReceived += Message;
-            web.NavigateToString(Encoding.UTF8.GetString(Program.Inside("app.html")));
+            web.NavigateToString(Encoding.UTF8.GetString(Program.Inside("app.html")).Replace("<html lang=\"en\">", "<html lang=\"en\" data-look=\"" + Look()[0] + "\">"));
         } catch (WebView2RuntimeNotFoundException) { MessageBox.Show("Windows is missing a part this app needs, called WebView2 Runtime. Get it free from Microsoft: search \"WebView2 Runtime\" on microsoft.com, install it, then open TrackMeManny again.", "TrackMeManny"); Close(); }
         catch (Exception x) { MessageBox.Show("TrackMeManny couldn't open its window.\n\n" + x.Message, "TrackMeManny"); Close(); }
     }
+    string[] Look() { try { var l = store.Read("look").Split('|'); if (l.Length == 2 && (l[0] == "auto" || l[0] == "light" || l[0] == "dark")) return l; } catch { } return new[] { "auto", "0" }; }
     void Js(string code) { try { BeginInvoke((Action)(() => { if (web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync(code); })); } catch (InvalidOperationException) { /* closing */ } }
     static string Q(string s) { return Json().Serialize(s ?? ""); }
     void Reply(string id, bool ok, string text) { Js("hostReply(" + Q(id) + "," + (ok ? "true" : "false") + "," + Q(text) + ")"); }
@@ -89,6 +93,7 @@ class Window : Form {
             case "answer": { TaskAnswer t; if (asks.TryGetValue(a[0], out t)) { t.Text = a[1]; t.Done.Set(); } return "ok"; }
             case "address": return string.Join(" or ", Link.Addresses().Select(x => x[0]).Take(2));
             case "autoBackup": { string f = store.Read("backup"); if (f == "") return "none"; File.WriteAllText(f, a[0], new UTF8Encoding(false)); return "ok"; }
+            case "look": store.Write("look", a[0] + "|" + a[1]); BeginInvoke((Action)(() => Tint(a[1] == "1"))); return "ok";
             case "ready": case "exit": case "remind": return "ok"; default: throw new Exception("unknown " + name);
         }
     }

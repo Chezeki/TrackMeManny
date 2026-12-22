@@ -63,6 +63,11 @@ jobs:
           for i in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/w.xml > /dev/null 2>&1 && adb pull /sdcard/w.xml w.xml > /dev/null 2>&1 && grep -q "TrackMeManny" w.xml && grep -q "Finish setting up" w.xml && break; sleep 6; done
           grep -oE '(text|content-desc)="[^"]+"' w.xml | head -40; adb logcat -d | grep -E "FATAL|AndroidRuntime|Console.*Error|Uncaught" || echo "no crashes"
           grep -q "Finish setting up" w.xml; adb shell pidof ph.trackmemanny.app
+          # Dark mode: flip the phone while the app is open, then reopen it, then flip back.
+          shade() { adb exec-out screencap > s.raw; python3 -c "import struct;d=open('s.raw','rb').read();w,h=struct.unpack('<II',d[:8]);o=len(d)-w*h*4;p=lambda x,y:d[o+(y*w+x)*4:][:3];q=[p(int(w*.02),int(h*f)) for f in (.5,.6,.7,.8)];n=p(int(w*.02),h-6);print([tuple(c) for c in q],tuple(n));exit(0 if all((max(c)<80)==('$1'=='dark') for c in q+[n]) else 1)"; }
+          sleep 3; echo light; shade light; adb shell cmd uimode night yes; sleep 6; echo dark; shade dark
+          adb shell am force-stop ph.trackmemanny.app; adb shell am start -W -n ph.trackmemanny.app/.MainActivity; sleep 12; echo reopened; shade dark
+          adb shell cmd uimode night no; sleep 6; echo light again; shade light; adb logcat -d | grep -E "FATAL|Uncaught" && exit 1 || echo "no crashes"
           S
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: 34, target: google_apis, arch: x86_64, disable-animations: true, script: bash look.sh }

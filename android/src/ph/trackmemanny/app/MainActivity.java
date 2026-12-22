@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
@@ -27,8 +29,8 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         dir = new File(getFilesDir(), "data"); photos = new File(dir, "photos"); photos.mkdirs(); prefs = getSharedPreferences("app", 0);
-        Window w = getWindow(); w.setStatusBarColor(Color.parseColor("#107C41")); w.setNavigationBarColor(Color.WHITE); w.getDecorView().setSystemUiVisibility(0x10); secure();
-        web = new WebView(this); web.setBackgroundColor(Color.WHITE); WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(false); s.setSaveFormData(false);
+        secure();
+        setTheme(dark() ? R.style.Dark : R.style.App); web = new WebView(this); paint(dark()); WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(false); s.setSaveFormData(false);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; }
         });
@@ -38,8 +40,20 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/app.html");
     }
 
+    /* ---------- light or dark ---------- */
+    boolean night(Configuration c) { return (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
+    boolean dark() { String l = prefs.getString("look", "auto"); return l.equals("dark") || (l.equals("auto") && night(getResources().getConfiguration())); }
+    /** Colors the parts around the screens: status bar, navigation bar, and what shows while loading or locked. */
+    void paint(boolean d) {
+        Window w = getWindow(); int back = d ? 0xFF111814 : Color.WHITE; setTheme(d ? R.style.Dark : R.style.App);
+        w.setStatusBarColor(d ? 0xFF0F6B39 : 0xFF107C41); w.setNavigationBarColor(back); w.getDecorView().setSystemUiVisibility(d ? 0 : 0x10); w.setBackgroundDrawable(new ColorDrawable(back)); web.setBackgroundColor(back);
+    }
+    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); js("window.hostEvent&&hostEvent('look',''," + (night(c) ? "'1'" : "'0'") + ")"); }
+
     /* ---------- answers to the screens ---------- */
     final class Bridge {
+        /** Asked before the first drawing, so there is no white flash. */
+        @JavascriptInterface public String look() { return prefs.getString("look", "auto") + "|" + (night(getResources().getConfiguration()) ? "1" : "0"); }
         @JavascriptInterface public void call(final String id, final String name, final String args) {
             final String[] a; try { JSONArray j = new JSONArray(args); a = new String[j.length()]; for (int i = 0; i < a.length; i++) a[i] = j.getString(i); } catch (JSONException e) { return; }
             boolean far = name.equals("send") || name.equals("find");
@@ -68,6 +82,7 @@ public class MainActivity extends Activity {
             case "saveDoc": saveId = id; saveText = a[2]; saveKind = a[3]; { final Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(a[1]).putExtra(Intent.EXTRA_TITLE, a[0]); runOnUiThread(new Runnable() { @Override public void run() { try { startActivityForResult(i, SAVE); } catch (ActivityNotFoundException e) { saveId = null; reply(id, false, "bad"); } } }); } return null;
             case "autoBackup": { String u = prefs.getString("backup", ""); if (u.isEmpty()) return "none"; writeTo(Uri.parse(u), a[0]); return "ok"; }
             case "exit": runOnUiThread(new Runnable() { @Override public void run() { moveTaskToBack(true); } }); return "ok";
+            case "look": prefs.edit().putString("look", a[0]).apply(); { final boolean d = a[1].equals("1"); runOnUiThread(new Runnable() { @Override public void run() { if (web != null) paint(d); } }); } return "ok";
             case "ready": return "ok";
             default: throw new Exception("unknown " + name);
         }
