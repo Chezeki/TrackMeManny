@@ -194,7 +194,8 @@ C.ranked = (s, today) => {
   /* The top three go by use. The rest keep your own order, or the usual one. New ones go last. */
   const mine = (list, key) => { const o = Array.isArray(own[key]) ? own[key] : [], at = v => { const i = o.indexOf(v); return i < 0 ? 999 : i; }; return list.map((v, i) => [v, at(v), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(v => v[0]); };
   const cats = mine(Object.keys(all), ''), subs = {}; for (const v of cats) subs[v] = mine(all[v], v);
-  return { cats, subs, top: by(cats.filter(v => c[v]), v => c[v]).slice(0, 3), topSubs: Object.fromEntries(cats.map(v => [v, by(subs[v].filter(u => k[v + '\n' + u]), u => k[v + '\n' + u]).slice(0, 3)])) };
+  const pairs = Object.keys(k).map(p => p.split('\n')).filter(p => subs[p[0]] && (!p[1] || subs[p[0]].includes(p[1]))).sort((a, b) => k[b.join('\n')] - k[a.join('\n')]);
+  return { pairs, cats, subs, top: by(cats.filter(v => c[v]), v => c[v]).slice(0, 3), topSubs: Object.fromEntries(cats.map(v => [v, by(subs[v].filter(u => k[v + '\n' + u]), u => k[v + '\n' + u]).slice(0, 3)])) };
 };
 
 C.debts = s => {

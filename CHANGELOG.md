@@ -1,5 +1,11 @@
 # Changes
 
+## 1.3.0
+- A new way to pick a category: your usual ones are one tap away, and the rest open as a grid of icons with the kinds right under them. You can still search and add new ones.
+- Bigger page and section titles, with icons for expenses, bills, wallets and home tiles.
+- The search icon stretches into a search bar from any page, and it finds pages too.
+- Save, Sync and Back up fill while they work, then say when they're done.
+
 ## 1.2.1
 - Records has a cleaner search. Filters sit in their own panel, nothing gets cut off, and you can filter by your little notes, like With or Place, from a list.
 
