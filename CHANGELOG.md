@@ -1,5 +1,10 @@
 # Changes
 
+## 1.2.0
+- Hold to delete. The button fills while you hold it and drains if you let go, so nothing gets deleted by accident.
+- The spending chart on Home has Day, Week, Month and Year tabs.
+- Late bills say "Past due", and the Bills tile tells you how many.
+
 ## 1.1.0
 - Dark mode. It follows your phone or Windows on its own, or pick On or Off in Everything, then Dark mode. Each device keeps its own choice.
 

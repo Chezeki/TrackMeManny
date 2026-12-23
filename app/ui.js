@@ -50,8 +50,36 @@ const txRow = x => {
   return h('button.row', { onclick: () => x.t === 'adj' ? go('wallet', x.w) : txForm(x) }, h('b', null, title), h('small', null, bits, x.photo ? ' (receipt)' : '', x.cov ? h('span.tag', null, ' ' + covText(x)) : x.pot && S[x.pot] && !S[x.pot].del ? h('span.tag', null, ' ' + S[x.pot].name + ' pot') : x.nb ? ' (not in allowance)' : ''), h('span.n' + (x.t === 'in' ? '.pos' : ''), null, (minus ? '' : x.t === 'in' ? '+' : '') + M(x.amt)));
 };
 const covText = x => { const c = C.covered(S).find(y => y.id === x.id); return !c ? '' : c.cov.shut && c.got < c.amt ? c.cov.who + ' paid ' + M(c.got) : c.left ? c.cov.who + ' owes ' + M(c.left) : 'Paid back by ' + c.cov.who; };
-const billRow = b => { const n = C.diff(today(), b.next); return h('div.row', null, h('b', null, b.name), h('small' + (n < 0 ? '.neg' : ''), null, (n < 0 ? 'Late by ' + many(-n, 'day') : n === 0 ? 'Due today' : 'Due ' + (n === 1 ? 'tomorrow' : 'in ' + n + ' days')) + (b.amt ? ', around ' + M(b.amt) : ', no amount yet') + (b.auto ? ', logs itself' : '') + (b.pot && S[b.pot] && !S[b.pot].del ? ' (' + S[b.pot].name + ' pot)' : b.cov ? ' (' + b.cov.who + ' covers it)' : b.nb ? ' (not in allowance)' : '')), h('div.act', null, h('button.btn.alt.sm', { onclick: () => billForm(b), 'aria-label': 'Edit ' + b.name }, 'Edit'), h('button.btn.sm', { onclick: () => payBill(b) }, 'Paid'))); };
+const billRow = b => { const n = C.diff(today(), b.next); return h('div.row', null, h('b', null, b.name), h('small' + (n < 0 ? '.neg' : ''), null, (n < 0 ? 'Past due by ' + many(-n, 'day') : n === 0 ? 'Due today' : 'Due ' + (n === 1 ? 'tomorrow' : 'in ' + n + ' days')) + (b.amt ? ', around ' + M(b.amt) : ', no amount yet') + (b.auto ? ', logs itself' : '') + (b.pot && S[b.pot] && !S[b.pot].del ? ' (' + S[b.pot].name + ' pot)' : b.cov ? ' (' + b.cov.who + ' covers it)' : b.nb ? ' (not in allowance)' : '')), h('div.act', null, h('button.btn.alt.sm', { onclick: () => billForm(b), 'aria-label': 'Edit ' + b.name }, 'Edit'), h('button.btn.sm', { onclick: () => payBill(b) }, 'Paid'))); };
 const cell = (id, label, value, note, tell) => h('button.cell', { 'aria-pressed': String(sel === id), onclick: e => { sel = id; document.querySelectorAll('.cells .cell,.bars button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); tell(); } }, h('small', null, label), h('strong' + (String(value)[0] === '\u2212' ? '.neg' : ''), null, value), h('em', null, note));
+
+/* ---------- hold to confirm: fills while held, drains if you let go ---------- */
+const HOLD = 900;
+const holdBtn = (text, done) => {
+  let timer = null; const label = h('span', null, text), b = h('button.btn.bad.hold', { type: 'button', 'aria-label': 'Hold to ' + text.toLowerCase() }, h('i', { 'aria-hidden': 'true' }), label);
+  const stop = () => { if (timer === null) return; clearTimeout(timer); timer = null; b.classList.remove('on'); label.textContent = 'Hold to ' + text.toLowerCase(); };
+  const begin = () => { if (timer !== null) return; b.classList.add('on'); label.textContent = 'Keep holding'; timer = setTimeout(() => { timer = null; done(); }, HOLD); };
+  b.addEventListener('pointerdown', e => { if (e.button) return; b.setPointerCapture(e.pointerId); begin(); }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(k, stop);
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) begin(); } }); b.addEventListener('keyup', stop); b.addEventListener('contextmenu', e => e.preventDefault()); return b;
+};
+
+/* ---------- spending chart: day, week, month or year ---------- */
+let span = 'week';
+const tiny = c => { const p = c / 100; return !c ? '' : p < 1000 ? String(Math.round(p)) : (p < 9950 ? (p / 1000).toFixed(1).replace('.0', '') : Math.round(p / 1000)) + 'k'; };
+const SPANS = {
+  day: t => { const c = {}; for (const x of range(t, t)) c[x.cat] = (c[x.cat] || 0) + x.amt; const e = Object.entries(c).sort((a, b) => b[1] - a[1]), top = e.length > 5 ? [...e.slice(0, 4), ['Other', e.slice(4).reduce((n, x) => n + x[1], 0)]] : e; return top.map(([name, amt]) => ({ name, full: name + ' today', amt, now: true })); },
+  week: t => { const ws = weekStart(); return Array.from({ length: 7 }, (_, i) => { const d = C.addDays(ws, i); return { name: C.day(d).toLocaleDateString('en-US', { weekday: 'short' }), full: nice(d), from: d, to: d, now: d === t }; }); },
+  month: t => { const ym = t.slice(0, 8), end = new Date(+t.slice(0, 4), +t.slice(5, 7), 0).getDate(), p = n => ym + String(n).padStart(2, '0'); return [1, 8, 15, 22, 29].filter(a => a <= end).map(a => { const b = a === 29 ? end : a + 6; return { name: a === b ? String(a) : a + '\u2013' + b, full: short(p(a)) + (a === b ? '' : ' to ' + short(p(b))), from: p(a), to: p(b), now: t >= p(a) && t <= p(b) }; }); },
+  year: t => Array.from({ length: 12 }, (_, i) => { const ym = t.slice(0, 5) + String(i + 1).padStart(2, '0'), d = C.day(ym + '-01'); return { name: d.toLocaleDateString('en-US', { month: 'short' }).slice(0, 1), full: monthName(ym), from: ym + '-01', to: ym + '-31', now: ym === t.slice(0, 7) }; })
+};
+const spending = (t, top) => {
+  const names = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']], head = { day: 'Spending today', week: 'Spending this week', month: 'Spending this month', year: 'Spending this year' }, title = h('h2', null, ''), box = h('div'), tabs = h('div.glide', { role: 'group', 'aria-label': 'Show spending by' });
+  const show = () => {
+    const bars = SPANS[span](t).map(x => x.from ? { ...x, amt: sum(range(x.from, x.to)) } : x), max = Math.max(...bars.map(x => x.amt), 1); title.textContent = head[span]; tabs.style.setProperty('--at', names.findIndex(n => n[0] === span)); tabs.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(names[i][0] === span)));
+    box.replaceChildren(bars.length ? h('div.bars.by-' + span, { style: 'grid-template-columns:repeat(' + bars.length + ',minmax(0,1fr))' }, bars.map(x => h('button' + (x.now ? '.now' : ''), { 'aria-pressed': 'false', 'aria-label': x.full + ', ' + M(x.amt), onclick: e => { document.querySelectorAll('.cells .cell,.bars button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); const r = x.from ? range(x.from, x.to) : null; say(x.full, '= ' + M(x.amt) + (r ? ', ' + many(r.length, 'expense') + top(r) : '')); } }, h('div.v', null, span === 'year' ? tiny(x.amt) : x.from && x.from > t ? '' : M(x.amt, false), h('i.b', { style: 'height:calc((100% - 24px) * ' + (x.amt / max).toFixed(4) + ')' })), h('span', null, x.name)))) : h('p.empty', null, 'Nothing spent today yet.'));
+  };
+  tabs.append(...names.map(([k, n]) => h('button', { type: 'button', onclick: () => { span = k; show(); } }, n))); show(); return [title, tabs, box];
+};
 
 /* ---------- home tiles: which ones show, and in what order ---------- */
 const TILES = [['left', 'Allowance left', 1], ['safe', 'Safe to spend today', 1], ['day', 'Spent today', 1], ['week', 'This week', 1], ['month', 'This month', 1], ['all', 'All wallets', 1], ['utang', 'Utang', 1], ['bill', 'Bills to pay', 1], ['inn', 'Money in', 0], ['miss', 'Missing money', 0], ['goal', 'Saved for goals', 0], ['rate', 'Interest earned', 0], ['back', 'Coming back to me', 0], ['pots', 'Set aside in pots', 0]];
@@ -94,15 +122,16 @@ V.home = () => {
     bill: () => say('Bills', '= ' + (bm.due.map(x => x.bill.name + ' ' + (x.bill.amt ? M(x.bill.amt, false) : '(no amount yet)')).join(' + ') || 'nothing left to pay')),
     utang: () => say('Utang', '= ' + M(owed) + ' owed to you, minus ' + M(owe) + ' you owe')
   };
-  const days = Array.from({ length: 7 }, (_, i) => C.addDays(ws, i)), per = days.map(x => sum(range(x, x))), max = Math.max(...per, 1), bills = C.bills(S).filter(b => C.diff(t, b.next) <= 7), recent = C.search(S, '').slice(0, 6);
+  const bills = C.bills(S).filter(b => C.diff(t, b.next) <= 7), recent = C.search(S, '').slice(0, 6);
   const show = tilesNow().filter(x => x.on).map(x => x.id); if (!show.includes(sel)) sel = show[0]; tells[sel]();
+  const late = bm.due.filter(x => x.date < t).length;
   const tile = {
       left: cell('left', f && f.capped ? 'Really yours to spend' : 'Allowance left', f ? M(f.left) : 'Not set', f ? many(f.days, 'day') + ' to go' : 'Set it in Everything', tells.left),
       safe: cell('safe', 'Safe to spend today', f ? M(f.today) : '–', f ? (f.today < 0 ? 'Over for today' : 'Then ' + M(f.tomorrow, false) + ' tomorrow') : '', tells.safe),
       day: cell('day', 'Spent today', M(sum(d)), many(d.length, 'expense'), tells.day), week: cell('week', 'This week', M(sum(w)), 'Since ' + short(ws), tells.week),
       month: cell('month', 'This month', M(sum(m)), 'Since ' + short(ms), tells.month), all: cell('all', 'All wallets', M(total), aside ? M(aside, false) + ' is set aside' : many(wal.length, 'wallet'), tells.all),
       utang: cell('utang', 'Utang', M(owed - owe), owed || owe ? M(owed, false) + ' in, ' + M(owe, false) + ' out' : 'All settled', tells.utang),
-      bill: cell('bill', 'Bills to pay', M(bm.toPay), bm.due.length ? many(bm.due.length, 'bill') + ' this month' : 'All paid this month', tells.bill),
+      bill: cell('bill', 'Bills to pay', M(bm.toPay), bm.due.length ? many(bm.due.length, 'bill') + (late ? ', ' + late + ' past due' : ' this month') : 'All paid this month', tells.bill),
       inn: cell('inn', 'Money in', M(got), 'Since ' + short(ms), tells.inn), miss: cell('miss', 'Missing money', M(lost), f && f.budget.cush ? M(f.cushion, false) + ' cushion left' : 'This month', tells.miss),
       goal: cell('goal', 'Saved for goals', M(gs.reduce((n, x) => n + x.saved, 0)), many(gs.length, 'goal'), tells.goal), rate: cell('rate', 'Interest earned', M(wal.reduce((n, x) => n + x.earned + x.pending, 0)), 'All banks', tells.rate), back: cell('back', 'Coming back to me', M(cv.reduce((n, x) => n + x.left, 0)), many(cv.length, 'expense'), tells.back), pots: cell('pots', 'Set aside in pots', M(aside), many(pt.length, 'pot'), tells.pots)
   };
@@ -116,7 +145,7 @@ V.home = () => {
     h('div.cells.home', null, show.map(k => tile[k])), h('div.edit', null, h('button', { onclick: tilesForm }, icon('grid'), 'Edit tiles')),
     h('form.quick', { onsubmit: send }, quick, h('button.btn', { type: 'submit' }, 'Add')), hint,
     h('div.cols', null,
-      h('section', null, h('h2', null, 'Spending this week'), h('div.bars', null, days.map((x, i) => h('button' + (x === t ? '.now' : ''), { 'aria-pressed': 'false', 'aria-label': nice(x) + ', ' + M(per[i]), onclick: e => { document.querySelectorAll('.cells .cell,.bars button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); say(nice(x), '= ' + M(per[i]) + ', ' + many(range(x, x).length, 'expense') + top(range(x, x))); } }, h('div.v', null, x <= t ? M(per[i], false) : '', h('i.b', { style: 'height:calc((100% - 24px) * ' + (per[i] / max).toFixed(4) + ')' })), h('span', null, C.day(x).toLocaleDateString('en-US', { weekday: 'short' }))))),
+      h('section', null, spending(t, top),
         h('h2', null, 'Bills this week', h('button', { onclick: () => go('bills') }, 'See all')), bills.length ? h('div.rows', null, bills.map(billRow)) : h('p.empty', null, 'Nothing due in the next 7 days.')),
       h('section', null, h('h2', null, 'Latest', h('button', { onclick: () => go('records') }, 'See all')), h('div.rows', null, recent.map(txRow)))))];
 };
@@ -302,7 +331,7 @@ V.friends = () => page('Friends', '= same app, separate data', h('p', null, h('s
 const dlg = $('#dlg'); let dirty = false; dlg.addEventListener('input', () => dirty = true); dlg.addEventListener('click', e => { if (e.target === dlg && !dirty) dlg.close(); });
 const form = (title, body, save, del) => {
   dirty = false; const err = h('p.err', { role: 'alert' });
-  dlg.replaceChildren(h('form', { novalidate: true, onsubmit: e => { e.preventDefault(); const m = save(); if (typeof m === 'string') { err.textContent = m; err.scrollIntoView({ block: 'center' }); return; } dlg.close(); draw(); } }, h('header', null, h('h2', null, title), h('button', { type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('x'))), h('div.pad', null, body, err), h('footer', null, del ? h('button.btn.bad', { type: 'button', onclick: () => { dlg.close(); const u = del(); toast('Deleted', u); draw(); } }, 'Delete') : null, h('button.btn', { type: 'submit' }, 'Save'))));
+  dlg.replaceChildren(h('form', { novalidate: true, onsubmit: e => { e.preventDefault(); const m = save(); if (typeof m === 'string') { err.textContent = m; err.scrollIntoView({ block: 'center' }); return; } dlg.close(); draw(); } }, h('header', null, h('h2', null, title), h('button', { type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('x'))), h('div.pad', null, body, err), h('footer', null, del ? holdBtn('Delete', () => { dlg.close(); const u = del(); toast('Deleted', u); draw(); }) : null, h('button.btn', { type: 'submit' }, 'Save'))));
   dlg.showModal(); const a = dlg.querySelector('input,select'); if (a && matchMedia('(min-width:900px)').matches) a.focus(); dlg.scrollTop = 0;
 };
 const F = (label, el) => h('label.f', null, label, el), money = (v, big) => h('input' + (big ? '.amt' : ''), { inputmode: 'decimal', value: v ? String(v / 100) : '', placeholder: '₱0', autocomplete: 'off' }), date = v => h('input', { type: 'date', value: v || today() });
