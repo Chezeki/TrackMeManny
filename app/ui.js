@@ -11,7 +11,7 @@ const PATH = {
   plus: 'M12 5v14M5 12h14', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', back: 'M15 5l-7 7 7 7', search: 'M10.500 4a6.500 6.500 0 100 13 6.500 6.500 0 000-13zM15.500 15.500L20 20', out: 'M7 17L17 7M9 7h8v8', in: 'M17 7L7 17M15 17H7V9',
   move: 'M4 9h15l-4-4M20 15H5l4 4', cam: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 10.500a3 3 0 100 6 3 3 0 000-6z', people: 'M9 5a3 3 0 100 6 3 3 0 000-6zM3.500 19c0-3.500 2.500-5 5.500-5s5.500 1.500 5.500 5M16 6a2.500 2.500 0 010 5M17 14c2.500.3 3.500 2 3.500 4.500',
   bill: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', check: 'M5 12.500l4.500 4.500L19 7.500', goal: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 8.500a3.500 3.500 0 100 7 3.500 3.500 0 000-7z', chart: 'M4 20h16M7 16v-5M12 16V6M17 16v-8', cal: 'M4 6h16v14H4zM4 10h16M8 3.500V7M16 3.500V7',
-  bank: 'M4 9l8-5 8 5zM6 9v8M10 9v8M14 9v8M18 9v8M4 20h16', tag: 'M4 4h8l8 8-8 8-8-8zM8 8h.01', sync: 'M5 11a7 7 0 0112-4l2 2M19 5v4h-4M19 13a7 7 0 01-12 4l-2-2M5 19v-4h4', file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 16.500h6', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 017 0v3', hub: 'M12 9.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5zM12 9.500V4M12 14.500V20M9.800 13.300L5 16M14.200 13.300L19 16M9.800 10.700L5 8M14.200 10.700L19 8', moon: 'M19.500 14.500A8 8 0 019.500 4.500a8 8 0 1010 10z', bell: 'M6 17V11a6 6 0 0112 0v6l1.500 1.500h-15zM10 21h4'
+  bank: 'M4 9l8-5 8 5zM6 9v8M10 9v8M14 9v8M18 9v8M4 20h16', tag: 'M4 4h8l8 8-8 8-8-8zM8 8h.01', sync: 'M5 11a7 7 0 0112-4l2 2M19 5v4h-4M19 13a7 7 0 01-12 4l-2-2M5 19v-4h4', file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 16.500h6', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 017 0v3', hub: 'M12 9.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5zM12 9.500V4M12 14.500V20M9.800 13.300L5 16M14.200 13.300L19 16M9.800 10.700L5 8M14.200 10.700L19 8', moon: 'M19.500 14.500A8 8 0 019.500 4.500a8 8 0 1010 10z', filter: 'M4 7h16M7 12h10M10 17h4', bell: 'M6 17V11a6 6 0 0112 0v6l1.500 1.500h-15zM10 21h4'
 };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', PATH[n]); s.append(p); return s; };
 
@@ -46,7 +46,7 @@ const many = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 /* ---------- pieces ---------- */
 const txRow = x => {
   const minus = x.t === 'out', title = x.t === 'move' ? wname(x.w) + ' to ' + wname(x.w2) : x.t === 'adj' ? 'Amount set for ' + wname(x.w) : x.note || x.sub || x.src || x.cat || 'Money in';
-  const bits = [x.t === 'out' ? x.cat + (x.sub ? ' > ' + x.sub : '') : x.t === 'in' ? 'Money in' : x.t === 'move' ? 'Transfer' : 'Wallet', x.t === 'move' || !x.w ? '' : wname(x.w), ...Object.entries(x.f || {}).map(([k, v]) => k + ': ' + v)].filter(Boolean).join(' | ');
+  const bits = [x.t === 'out' ? x.cat + (x.sub ? ' > ' + x.sub : '') : x.t === 'in' ? 'Money in' : x.t === 'move' ? 'Transfer' : 'Wallet', x.t === 'move' || !x.w ? '' : wname(x.w), ...Object.entries(x.f || {}).map(([k, v]) => /^with$/i.test(k) ? 'with ' + v : /^place$/i.test(k) ? 'at ' + v : k + ': ' + v)].filter(Boolean).join(' | ');
   return h('button.row', { onclick: () => x.t === 'adj' ? go('wallet', x.w) : txForm(x) }, h('b', null, title), h('small', null, bits, x.photo ? ' (receipt)' : '', x.cov ? h('span.tag', null, ' ' + covText(x)) : x.pot && S[x.pot] && !S[x.pot].del ? h('span.tag', null, ' ' + S[x.pot].name + ' pot') : x.nb ? ' (not in allowance)' : ''), h('span.n' + (x.t === 'in' ? '.pos' : ''), null, (minus ? '' : x.t === 'in' ? '+' : '') + M(x.amt)));
 };
 const covText = x => { const c = C.covered(S).find(y => y.id === x.id); return !c ? '' : c.cov.shut && c.got < c.amt ? c.cov.who + ' paid ' + M(c.got) : c.left ? c.cov.who + ' owes ' + M(c.left) : 'Paid back by ' + c.cov.who; };
@@ -151,18 +151,37 @@ V.home = () => {
 };
 const describe = p => p.k === 'debt' ? (p.dir === 'owed' ? (p.who || 'Someone') + ' owes you ' + M(p.amt) : 'You owe ' + (p.who || 'someone') + ' ' + M(p.amt)) : p.t === 'move' ? M(p.amt) + ' from ' + wname(p.w) + ' to ' + wname(p.w2) : p.t === 'in' ? M(p.amt) + ' in, ' + wname(p.w) : [M(p.amt), p.cat + (p.sub ? ' > ' + p.sub : ''), wname(p.w), nice(p.date)].join(', ');
 
+let filtOpen = null;
+const KINDS = [['', 'All'], ['out', 'Expenses'], ['in', 'Money in'], ['move', 'Transfers']];
+const noFilt = () => ({ q: '', t: '', ym: '', cat: '', sub: '', ty: '', f: {} });
 V.records = () => {
-  const input = h('input', { id: 'q', type: 'search', value: filt.q, placeholder: 'Search anything: lunch, gcash, >500', 'aria-label': 'Search records', autocomplete: 'off' }), box = h('div'), kinds = [['', 'All'], ['out', 'Expenses'], ['in', 'Money in'], ['move', 'Transfers']];
+  filt.f = filt.f || {}; if (filtOpen === null) filtOpen = innerWidth >= 640;
+  const input = h('input', { id: 'q', type: 'search', value: filt.q, placeholder: 'Search anything', 'aria-label': 'Search records', autocomplete: 'off' }), box = h('div'), tabs = h('div.glide', { role: 'group', 'aria-label': 'Kind of record' }), top = h('div.fs');
   const show = () => {
     const r = C.search(S, filt.q, filt), out = sum(r.filter(x => x.t === 'out')), inn = sum(r.filter(x => x.t === 'in')); say(many(r.length, 'record'), '= ' + M(out) + ' spent' + (inn ? ', ' + M(inn) + ' in' : ''));
     const by = {}; for (const x of r.slice(0, 250)) (by[x.date] = by[x.date] || []).push(x);
-    box.replaceChildren(...(r.length ? Object.keys(by).map(d => h('div', null, h('div.day', null, h('span', null, nice(d)), h('span', null, M(sum(by[d].filter(x => x.t === 'out'))))), by[d].map(txRow))) : [h('div.empty.dog', null, h('img.pup', { src: BISCUIT, alt: '' }), 'Biscuit sniffed around and found nothing. Try fewer words, or clear the filters.')]), r.length > 250 ? h('p.empty', null, 'Showing the newest 250. Search or pick a month to see the rest.') : '');
+    box.replaceChildren(...(r.length ? Object.keys(by).map(d => h('div', null, h('div.day', null, h('span', null, nice(d)), h('span', null, M(sum(by[d].filter(x => x.t === 'out'))))), by[d].map(txRow))) : [h('div.empty.dog', null, h('img.pup', { src: BISCUIT, alt: '' }), h('p', null, 'Biscuit sniffed around and found nothing.'), h('button.btn.alt', { style: 'margin-top:14px', onclick: () => { filt = noFilt(); draw(); } }, 'Show everything'))]), r.length > 250 ? h('p.empty', null, 'Showing the newest 250. Search or pick a month to see the rest.') : '');
   };
   input.addEventListener('input', () => { filt.q = input.value; show(); });
-  const pick = (key, all, opts) => h('select', { 'aria-label': all, onchange: e => { filt[key] = e.target.value; if (key === 'cat') { filt.sub = ''; return draw(); } show(); } }, h('option', { value: '' }, all), opts.map(([v, n]) => h('option', { value: v, selected: filt[key] === v }, n)));
-  const chips = h('div.chips', null, pick('ym', 'Any month', C.months(S).reverse().map(m => [m, monthName(m)])), pick('cat', 'Any category', Object.keys(C.cats(S, true)).map(c => [c, c])), filt.cat ? pick('sub', 'All ' + filt.cat, (C.cats(S, true)[filt.cat] || []).map(c => [c, c])) : null, pick('ty', 'Fixed or variable', ['Fixed', 'Variable', 'Investment'].map(t => [t, t])), kinds.map(([k, n]) => h('button', { 'aria-pressed': String(filt.t === k), onclick: e => { filt.t = k; chips.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); show(); } }, n)));
-  show(); const words = [...Object.entries(C.details(S)).flatMap(([k, v]) => v.slice(0, 2).map(x => k.toLowerCase() + ':' + (/\s/.test(x) ? '"' + x + '"' : x)))];
-  return [h('div.wrap', null, h('div.quick', { style: 'border:0' }, input), words.length ? h('div.chips', null, words.map(w => h('button', { onclick: () => { filt.q = input.value = w; show(); } }, w))) : null, chips, h('div.rows', null, box))];
+  /* What is picked right now: [words, how to take it off]. */
+  const on = () => [filt.ym && [monthName(filt.ym), () => filt.ym = ''], filt.cat && [filt.cat, () => filt.cat = filt.sub = ''], filt.sub && [filt.sub, () => filt.sub = ''], filt.ty && [filt.ty, () => filt.ty = ''], ...Object.keys(filt.f).filter(k => filt.f[k]).map(k => [k + ' ' + filt.f[k], () => delete filt.f[k]])].filter(Boolean);
+  const pick = (name, all, now, opts, set) => h('label.fp' + (now ? '.on' : ''), null, h('span', null, name), h('select', { 'data-p': name, onchange: e => { set(e.target.value); controls(name); show(); } }, h('option', { value: '' }, all), opts.map(([v, n]) => h('option', { value: v, selected: now === v }, n))));
+  const controls = back => {
+    const a = on(), same = l => l.map(v => [v, v]), clear = () => { filt = { ...noFilt(), q: filt.q, t: filt.t }; controls(); show(); };
+    btn.replaceChildren(icon('filter'), 'Filter', a.length ? h('b', { 'aria-label': many(a.length, 'filter') + ' on' }, a.length) : ''); btn.setAttribute('aria-expanded', String(filtOpen));
+    tabs.style.setProperty('--at', KINDS.findIndex(k => k[0] === filt.t)); tabs.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(KINDS[i][0] === filt.t)));
+    top.replaceChildren(...(filtOpen ? [h('div.fg', null,
+      pick('Month', 'Any month', filt.ym, C.months(S).reverse().map(m => [m, monthName(m)]), v => filt.ym = v),
+      pick('Category', 'Any', filt.cat, same(Object.keys(C.cats(S, true))), v => { filt.cat = v; filt.sub = ''; }),
+      filt.cat ? pick('Subcategory', 'All of ' + filt.cat, filt.sub, same(C.cats(S, true)[filt.cat] || []), v => filt.sub = v) : null,
+      pick('Counts as', 'Anything', filt.ty, same(['Fixed', 'Variable', 'Investment']), v => filt.ty = v),
+      C.notePicks(S).map(([k, l]) => pick(k, /^(with|who)$/i.test(k) ? 'Anyone' : 'Any ' + k.toLowerCase(), filt.f[k] || '', same(l), v => v ? filt.f[k] = v : delete filt.f[k]))),
+      a.length ? h('button.lnk', { onclick: clear }, 'Clear filters') : ''] : a.length ? [h('div.fc', null, a.map(([n, off]) => h('button', { 'aria-label': 'Remove ' + n, onclick: () => { off(); controls(); show(); } }, n, icon('x'))))] : []).filter(Boolean));
+    if (back) { const e = [...top.querySelectorAll('select')].find(e => e.dataset.p === back); if (e) e.focus(); }
+  };
+  const btn = h('button.btn.alt.fb2', { onclick: () => { filtOpen = !filtOpen; controls(); } });
+  tabs.append(...KINDS.map(([k, n]) => h('button', { type: 'button', onclick: () => { filt.t = k; controls(); show(); } }, n))); controls(); show();
+  return [h('div.wrap', null, h('div.quick', null, h('div.sq', null, icon('search'), input), btn), top, tabs, h('div.rows', null, box))];
 };
 
 V.wallets = () => {

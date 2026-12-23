@@ -59,6 +59,8 @@ eq([f.due.map(x => x.date), f.paid.length, f.toPay, f.done], [['2026-11-30', '20
 // search
 s = S([tx({ note: 'Pho was so good', amt: 85000, f: { With: 'Ana', Place: 'Pho Hoa', Mood: 'date' }, date: '2026-11-08' }), tx({ note: 'ana owes', amt: 5000 }), tx({ note: 'Meralco', cat: 'Bills', amt: 372346, w: 'w_gcash' }), tx({ t: 'adj', amt: 1, note: 'ana' })]);
 const Q = q => C.search(s, q).length;
+{ const n = S([['a', { With: 'Sam, Toby', Place: 'Taft, Manila' }], ['b', { With: 'Sam' }], ['c', {}]].map(([id, f]) => ({ id, u: 1, k: 'tx', t: 'out', amt: 100, date: '2026-12-01', cat: 'Food', f })));
+  eq(C.notePicks(n), [['With', ['Sam', 'Toby']], ['Place', ['Taft, Manila']]], 'little notes to pick from'); eq([C.search(n, '', { f: { With: 'Sam' } }).length, C.search(n, '', { f: { With: 'Toby' } }).length, C.search(n, '', { f: { With: 'Sam', Place: 'Taft, Manila' } }).length, C.search(n, '', { f: {} }).length], [2, 1, 1, 3], 'filter by little notes'); }
 eq(['ana', 'with:ana', 'mood:date', 'november pho', 'gcash', '3723.46', '3,723', '>800', '<100', 'place:"pho hoa"', 'zzz', ''].map(Q), [2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 0, 3], 'search');
 eq(C.details(s), { With: ['Ana'], Place: ['Pho Hoa'], Mood: ['date'] }, 'details');
 s = S([tx({ cat: 'Bills', date: '2026-08-01' }), tx({ cat: 'Bills', date: '2026-08-02' }), tx({ cat: 'Travel', sub: 'Trips', date: '2026-12-20' }), tx({ cat: 'Food', sub: 'Dinner' }), tx({ cat: 'Food', sub: 'Snacks' }), tx({ cat: 'Food', sub: 'Dinner' })]); r0 = C.ranked(s, T);

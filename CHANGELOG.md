@@ -1,5 +1,8 @@
 # Changes
 
+## 1.2.1
+- Records has a cleaner search. Filters sit in their own panel, nothing gets cut off, and you can filter by your little notes, like With or Place, from a list.
+
 ## 1.2.0
 - Hold to delete. The button fills while you hold it and drains if you let go, so nothing gets deleted by accident.
 - The spending chart on Home has Day, Week, Month and Year tabs.

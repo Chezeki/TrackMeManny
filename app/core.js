@@ -142,6 +142,7 @@ C.search = (s, q, opt) => {
     if (x.t === 'adj' && !opt.all) return false;
     if (opt.t && x.t !== opt.t) return false; if (opt.cat && x.cat !== opt.cat) return false; if (opt.sub && x.sub !== opt.sub) return false; if (opt.ty && (x.t !== 'out' || (x.ty || C.typeOf(x.cat, x.sub, s)) !== opt.ty)) return false; if (opt.w && x.w !== opt.w && x.w2 !== opt.w) return false;
     if (opt.ym && x.date.slice(0, 7) !== opt.ym) return false;
+    for (const k in opt.f || {}) if (opt.f[k] && !C.noteParts(k, (x.f || {})[k]).includes(opt.f[k])) return false;
     if (!parts.length) return true;
     const hay = C.haystack(s, x);
     return parts.every(p => {
@@ -153,6 +154,10 @@ C.search = (s, q, opt) => {
     });
   }).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.c || b.u) - (a.c || a.u) || (a.id < b.id ? 1 : -1));
 };
+/* "Sam, Toby" under With means two people, so each can be picked alone. */
+C.noteParts = (k, v) => !v ? [] : /^(with|who|people|friends?)$/i.test(k) ? String(v).split(/\s*(?:,|&|\band\b)\s*/).filter(Boolean) : [String(v)];
+/* Every little note with its answers, most used first. */
+C.notePicks = s => { const o = {}; for (const x of C.list(s, 'tx')) for (const k in x.f || {}) for (const v of C.noteParts(k, x.f[k])) { o[k] = o[k] || {}; o[k][v] = (o[k][v] || 0) + 1; } return Object.entries(o).map(([k, v]) => [k, Object.keys(v).sort((a, b) => v[b] - v[a] || (a < b ? -1 : 1))]); };
 /* The detail names and answers used before, for suggestions. */
 C.details = s => { const o = {}; for (const x of C.list(s, 'tx')) for (const k in x.f || {}) (o[k] = o[k] || new Set()).add(x.f[k]); return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, [...v]])); };
 /* Your own categories and subcategories. A "cat" record adds one, hides one (hide), or says where it moved (into). */
