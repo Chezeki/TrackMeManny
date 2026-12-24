@@ -70,10 +70,17 @@ jobs:
           cat > look.sh <<'S'
           set -e
           # The test phone's own home screen can freeze while it starts up. Hide those pop-ups. Freezes of our app are still caught in the log.
-          adb shell settings put global hide_error_dialogs 1; sleep 40; adb shell input keyevent HOME; adb install t.apk; adb logcat -c; adb shell am start -W -n ph.trackmemanny.app/.MainActivity; sleep 15
-          for i in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/w.xml > /dev/null 2>&1 && adb pull /sdcard/w.xml w.xml > /dev/null 2>&1 && grep -q "TrackMeManny" w.xml && grep -q "Finish setting up" w.xml && break; sleep 6; done
-          grep -oE '(text|content-desc)="[^"]+"' w.xml | head -40; adb logcat -d | grep -E "FATAL|AndroidRuntime|Console.*Error|Uncaught" || echo "no crashes"
-          grep -q "Finish setting up" w.xml; adb shell pidof ph.trackmemanny.app
+          adb shell settings put global hide_error_dialogs 1; sleep 40; adb shell input keyevent HOME; adb install t.apk
+          # Opens it on a brand new phone. Only the test phone restarting Google's services (see below) earns another try.
+          for n in 1 2 3 4; do
+            adb logcat -c; adb shell am start -W -n ph.trackmemanny.app/.MainActivity | grep -E "Status|TotalTime"; sleep 15; ok=0
+            for i in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/w.xml > /dev/null 2>&1 && adb pull /sdcard/w.xml w.xml > /dev/null 2>&1 && grep -q "TrackMeManny" w.xml && grep -q "Finish setting up" w.xml && ok=1 && break; sleep 6; done
+            adb logcat -d > log.txt; if grep -E "FATAL EXCEPTION|Fatal signal|Process: ph\.trackmemanny|Console.*Error|chromium.*Uncaught|ANR in ph\.trackmemanny" log.txt; then echo "it crashed"; exit 1; fi
+            [ $ok = 1 ] && adb shell pidof ph.trackmemanny.app && { echo "first open works"; break; }
+            grep -oE '(text|content-desc)="[^"]+"' w.xml | head -12; grep -E "trackmemanny" log.txt | grep -E "Killing|died|Force|finish|WindowManager|ActivityTaskManager" | tail -25 || true
+            grep -qE "Killing .*ph.trackmemanny.app.*in dying proc com.google" log.txt || { echo "closed for some other reason"; exit 1; }
+            [ $n = 4 ] && exit 1; sleep 20
+          done
           # Dark mode: flip the phone while the app is open, then reopen it, then flip back.
           shade() { adb exec-out screencap > s.raw; python3 -c "import struct;d=open('s.raw','rb').read();w,h=struct.unpack('<II',d[:8]);o=len(d)-w*h*4;p=lambda x,y:d[o+(y*w+x)*4:][:3];q=[p(int(w*.02),int(h*f)) for f in (.5,.6,.7,.8)];n=p(int(w*.02),h-6);print([tuple(c) for c in q],tuple(n));exit(0 if all((max(c)<80)==('$1'=='dark') for c in q+[n]) else 1)"; }
           # A fresh test phone sometimes restarts Google's own services, and Android closes every app that was using them. Only that reason earns another try.
