@@ -20,7 +20,12 @@ def tap(t):
         time.sleep(2)
     raise AssertionError('no "%s" on the screen' % t)
 def sees(t): assert any(t in (a, d) for a, d, b in nodes()), 'expected "%s" on the screen' % t
-def front(t): w = A('dumpsys', 'window'); f = re.findall(r'mCurrentFocus=.*', w); assert f and t.lower() in f[0].lower(), 'expected %s in front, got %s' % (t, f[:1])
+def front(t):
+    for _ in range(12):
+        f = re.findall(r'mCurrentFocus=.*', A('dumpsys', 'window'))
+        if f and t.lower() in f[0].lower(): time.sleep(2); return
+        time.sleep(2)
+    raise AssertionError('expected %s in front, got %s' % (t, f[:1]))
 def back(): A('input', 'keyevent', 'BACK'); time.sleep(4)
 def scan(): tap('Add something'); tap('Receipt'); time.sleep(6); front('camera'); back(); sees('Photo of the receipt')
 
