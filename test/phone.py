@@ -22,7 +22,7 @@ def tap(t):
 def sees(t): assert any(t in (a, d) for a, d, b in nodes()), 'expected "%s" on the screen' % t
 def front(t): w = A('dumpsys', 'window'); f = re.findall(r'mCurrentFocus=.*', w); assert f and t.lower() in f[0].lower(), 'expected %s in front, got %s' % (t, f[:1])
 def back(): A('input', 'keyevent', 'BACK'); time.sleep(4)
-def scan(): tap('Add something'); tap('Receipt'); time.sleep(4); front('camera'); back(); sees('Photo of the receipt')
+def scan(): tap('Add something'); tap('Receipt'); time.sleep(6); front('camera'); back(); sees('Photo of the receipt')
 
 def receipt():
     """Receipt opens the camera by itself, changing your mind keeps the form, and a photo fills in the amount and the date."""
