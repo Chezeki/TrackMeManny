@@ -77,6 +77,6 @@ for job in (receipt, camera, share):
         if crash: print(job.__name__, 'CRASHED', crash[:3]); sys.exit(1)
         if not bad and p and pid() == p: print(job.__name__, 'works', flush=True); break
         # A fresh test phone sometimes restarts Google's own services, which closes the apps using them. Only that earns another try.
-        if not re.search(r'Killing .*ph\.trackmemanny\.app.*in dying proc com\.google', text): print(job.__name__, 'FAILED:', bad or 'the app was closed'); print('\n'.join(re.findall(r'.*(?:CONSOLE|receipt reader|lowmemorykiller|Killing|chromium).*', text)[-25:])); print([a or d for a, d, b in nodes() if a or d][:40]); sys.exit(1)
+        if not re.search(r'Killing .*ph\.trackmemanny\.app.*in dying proc com\.google', text): print(job.__name__, 'FAILED:', bad or 'the app was closed'); print('\n'.join(re.findall(r'.*(?:CONSOLE|receipt reader|lowmemorykiller|Killing).*trackmemanny.*|.*(?:CONSOLE|receipt reader).*', text)[-25:])); print([a or d for a, d, b in nodes() if a or d][:40]); sys.exit(1)
         print(job.__name__, 'closed by the test phone, trying again', flush=True); time.sleep(20)
     else: sys.exit(1)

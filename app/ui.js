@@ -484,8 +484,10 @@ const paySel = (o, bill) => {
   return { box: h('div', { style: 'display:grid;gap:10px' }, F('Who pays for this?', el), more), bad: () => el.value === 'back' && !who.value.trim() ? 'Type who pays you back.' : '', now: () => el.value === 'back' && now.checked, get: () => ({ nb: el.value === 'nb' ? 1 : undefined, pot: el.value.startsWith('pot:') ? el.value.slice(4) : undefined, cov: el.value === 'back' ? { ...(o.cov || {}), who: who.value.trim() } : undefined }) };
 };
 /* Take photo and Photos, plus drag and paste on a PC. take() gets the picture. */
+/* Android may only lend the photo for a moment, so the app copies it once and never goes back to the original. */
+const held = async f => { for (let n = 0; n < 3; n++) try { return new Blob([await f.arrayBuffer()], { type: f.type || 'image/jpeg' }); } catch (e) { console.warn('photo: ' + (e && e.message || e)); await new Promise(y => setTimeout(y, 400)); } return null; };
 const photoPick = (take, pv, title = 'Receipt photo') => {
-  const input = cam => h('input', { type: 'file', accept: 'image/*', capture: cam ? 'environment' : null, hidden: true, 'data-out': true, onchange: e => { take(e.target.files[0]); e.target.value = ''; } }), snap = input(true), shot = input(false), onPc = HOST ? HOST.kind === 'windows' : matchMedia('(hover:hover)').matches;
+  const input = cam => h('input', { type: 'file', accept: 'image/*', capture: cam ? 'environment' : null, hidden: true, 'data-out': true, onchange: async e => { const el = e.target, f = el.files[0]; if (!f) return; const b = await held(f); el.value = ''; if (b) take(b); else toast('That photo couldn\'t be opened. Try picking it again.'); } }), snap = input(true), shot = input(false), onPc = HOST ? HOST.kind === 'windows' : matchMedia('(hover:hover)').matches;
   /* On the phone this opens your recent photos right away. On a PC there is no such sheet, so the app shows its own. */
   const photos = h('button', { type: 'button', 'aria-expanded': 'false', onclick: () => HOST && !onPc ? shot.click() : dropAt(photos, async box => {
     const all = h('button.ph.more', { type: 'button', onclick: () => shot.click() }, icon('file'), h('span', null, 'Browse')), g = h('div.pg2', null, Array.from({ length: 5 }, () => h('span.ph'))); box.append(h('b', null, 'Recent photos'), g);
