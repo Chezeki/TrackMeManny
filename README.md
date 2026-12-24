@@ -9,7 +9,7 @@ A personal expense tracker for Android and Windows. Green and white like a sprea
 - Your phone and PC sync directly over your own Wi-Fi, encrypted with a private code. No account, no server.
 
 ## Install
-Get the newest files from [Releases](../../releases/latest).
+The easy way is the [download page](https://chezeki.github.io/TrackMeManny/), with every step. Or get the newest files from [Releases](../../releases/latest).
 - **Android 8 or newer:** `TrackMeManny.apk`. For automatic updates, add this page to [Obtainium](https://github.com/ImranR98/Obtainium).
 - **Windows 10 or 11 (64-bit):** `TrackMeManny.exe`. Windows doesn't know this app yet, so it may ask you to choose **More info**, then **Run anyway**.
 
@@ -31,3 +31,6 @@ Records stay on your devices. Never add a backup, a signing key, or an app built
 
 ## Releasing
 Raise the version in `android/AndroidManifest.xml` and `windows/App.cs`, add a section to `CHANGELOG.md`, and push to `main`. GitHub tests it, opens it on Windows and Android, then signs and releases it.
+
+---
+Made by **BISCT. CO.**, founded by Chezeki. A small hobby, not an official company.

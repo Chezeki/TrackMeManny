@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrackMeManny by BISCT. CO.</title>
+<meta name="description" content="A free expense tracker for Android and Windows. Snap a receipt and it fills in the amount and the date.">
+<meta property="og:title" content="TrackMeManny by BISCT. CO.">
+<meta property="og:description" content="A free expense tracker for Android and Windows. Snap a receipt and it fills in the amount and the date.">
+<meta property="og:image" content="https://chezeki.github.io/TrackMeManny/preview.png">
+<meta property="og:url" content="https://chezeki.github.io/TrackMeManny/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#107C41">
+<link rel="icon" href="logo.svg">
+<style>
+@font-face{font-family:Saan;src:url(font.woff2) format("woff2");font-weight:400 700;font-display:swap}
+:root{--ground:#107C41;--paper:#fff;--ink:#14231A;--soft:#526158;--rule:#A9B8AF;--fill:#E6F2EA;--btn:#107C41;--btnt:#fff;--link:#0C6735;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--ground:#0A2E1A;--paper:#121815;--ink:#EDF4EF;--soft:#A7B6AC;--rule:#4A5A50;--fill:#1B2A21;--btn:#167F46;--link:#7FD6A2}}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px;-webkit-text-size-adjust:100%}
+body{background:var(--ground);color:var(--ink);font:400 18px/1.55 Saan,system-ui,sans-serif;padding:40px 16px 56px}
+a{color:var(--link);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--link);outline-offset:3px;border-radius:4px}
+h2,h3{line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
+/* one long receipt, torn at both ends */
+.paper{container-type:inline-size;max-width:760px;margin:auto;background:var(--paper);padding:12px 0;
+-webkit-mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/20px 10px repeat-x,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/20px 10px repeat-x,linear-gradient(#000 0 0) center/100% calc(100% - 20px) no-repeat;mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/20px 10px repeat-x,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/20px 10px repeat-x,linear-gradient(#000 0 0) center/100% calc(100% - 20px) no-repeat}
+.paper>*{padding:44px 7cqw}
+.paper>*+*{border-top:2px dashed var(--rule)}
+.top{text-align:center;padding-top:52px}
+.top img{width:clamp(84px,18cqw,128px);height:auto;display:block;margin:0 auto 14px}
+h1{font-size:17.6cqw;font-weight:700;line-height:.95;letter-spacing:-.03em;white-space:nowrap}
+.by{font-size:clamp(20px,4cqw,28px);font-weight:600;letter-spacing:-.01em;margin-top:16px}
+.top .small{text-wrap:balance;color:var(--soft);margin-top:6px}
+.bill{padding-top:32px}
+.bill h2{font-size:clamp(28px,6.6cqw,46px)}
+.bill>p{margin-top:10px;font-size:clamp(18px,2.8cqw,21px);line-height:1.45;max-width:32em}
+dl{margin:28px 0;font-variant-numeric:tabular-nums}
+dl div{display:flex;gap:16px;justify-content:space-between;padding:5px 0}
+dd{margin:0;text-align:right}
+dl .total{border-top:2px solid var(--ink);margin-top:10px;padding-top:12px;font-size:clamp(26px,5.4cqw,38px);font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.get{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.btn{display:block;background:var(--btn);color:var(--btnt);font-weight:700;font-size:19px;line-height:1.25;padding:18px 20px;border-radius:8px;text-decoration:none;text-align:center;border:2px solid var(--btn)}
+.btn.alt{background:none;color:var(--link)}
+.btn:hover{filter:brightness(1.1)}
+.meta{margin-top:14px;font-size:16px;color:var(--soft)}
+section h2{font-size:clamp(27px,5cqw,36px);margin-bottom:14px}
+section h3{font-size:21px;margin-bottom:6px}
+section p{max-width:36em}section p+p{margin-top:12px}
+.pair{display:grid;grid-template-columns:1fr 250px;gap:36px;align-items:center}
+.pair+.pair{margin-top:48px}
+.pair.flip{grid-template-columns:250px 1fr}.flip img{order:-1}
+.pair img{width:100%;height:auto;border-radius:18px;border:1px solid var(--rule);display:block}
+ul.plain{list-style:none;padding:0;display:grid;gap:18px}
+ul.plain b{display:block}
+ol.steps{padding:0;margin:26px 0 0;list-style:none;counter-reset:n;display:grid;gap:30px}
+ol.steps>li{counter-increment:n;display:grid;grid-template-columns:44px 1fr;gap:16px}
+ol.steps>li::before{content:counter(n);font-weight:700;font-size:34px;line-height:1;color:var(--link);font-variant-numeric:tabular-nums}
+.steps .btn{margin-top:14px;max-width:320px}
+.note{background:var(--fill);border-radius:8px;padding:14px 16px;margin-top:14px;font-size:17px}
+.note b{display:block}
+.win{margin-top:44px}
+details{border-top:1px solid var(--rule)}details:last-child{border-bottom:1px solid var(--rule)}
+summary{cursor:pointer;font-weight:600;padding:15px 0;min-height:48px;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:24px;line-height:1;color:var(--link)}details[open] summary::after{content:"\2212"}
+details div{padding:0 0 20px}details ol{padding-left:1.3em;margin:10px 0}details li{margin:6px 0}
+.end{text-align:center}
+.end img{width:132px;height:132px;display:block;margin:0 auto 12px}
+.end .thanks{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.end small{display:block;font-size:15px;line-height:1.5;color:var(--soft);margin:18px auto 0;max-width:36em}
+#iphone{font-weight:700;margin-top:14px}
+@container(max-width:560px){.get{grid-template-columns:1fr}.pair,.pair.flip{grid-template-columns:1fr;gap:20px}.flip img{order:0}.pair img{max-width:270px;margin:auto}ol.steps>li{grid-template-columns:30px 1fr;gap:12px}ol.steps>li::before{font-size:28px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main class="paper">
+<header class="top">
+  <img src="logo.svg" width="128" height="128" alt="Biscuit, a pug wearing a peso tag">
+  <h1>BISCT. CO.</h1>
+  <p class="by">Founded by Chezeki</p>
+  <p class="small">Small apps, made just for fun since 2020</p>
+</header>
+
+<section class="bill">
+  <h2>TrackMeManny</h2>
+  <p>An expense tracker that keeps up with you. Snap a receipt and it fills in the amount and the date.</p>
+  <dl>
+    <div><dt>1 app for Android and Windows</dt><dd>₱0.00</dd></div>
+    <div><dt>Ads</dt><dd>None</dd></div>
+    <div><dt>Account to sign up for</dt><dd>None</dd></div>
+    <div class="total"><dt>Total</dt><dd>₱0.00</dd></div>
+  </dl>
+  <div class="get">
+    <a class="btn" data-apk href="https://github.com/Chezeki/TrackMeManny/releases/latest">Download for Android</a>
+    <a class="btn alt" data-exe href="https://github.com/Chezeki/TrackMeManny/releases/latest">Download for Windows</a>
+  </div>
+  <p id="iphone" hidden>You're on an iPhone. TrackMeManny only works on Android and Windows for now.</p>
+  <p class="meta">Android 8 or newer. Windows 10 or 11. <span id="ver"></span><br>First time? <a href="#install">Follow the steps</a>.</p>
+</section>
+
+<section>
+  <div class="pair">
+    <div><h2>It reads your receipts</h2><p>Tap the plus button, then Receipt, and take the photo. It finds the total and the date for you. Check the amount, tap Save, and add the details later if you feel like it.</p><p>The reading happens on your phone or PC. The photo isn't sent anywhere.</p></div>
+    <img src="receipt.png" width="500" height="1040" alt="A photo of a receipt, with the amount and date filled in below it" loading="lazy">
+  </div>
+  <div class="pair flip">
+    <div><h2>It tells you what's left</h2><p>Set your allowance and it shows what's safe to spend today. It also keeps your wallets and banks, bills with reminders, who owes who, and savings goals.</p><p>You type the amounts yourself. It never connects to your bank or GCash.</p></div>
+    <img src="home.png" width="500" height="1040" alt="The home screen, showing what's safe to spend today" loading="lazy">
+  </div>
+</section>
+
+<section id="install">
+  <h2>Install it on Android</h2>
+  <p>It isn't on the Play Store, so your phone will ask if you're sure. That's normal. It takes about 5 minutes.</p>
+  <ol class="steps">
+    <li><div><h3>Download it on your phone</h3><p>Your browser may say this kind of file can be harmful. It says that for every app from outside the Play Store.</p><a class="btn" data-apk href="https://github.com/Chezeki/TrackMeManny/releases/latest">Download for Android</a></div></li>
+    <li><div><h3>Open the file and tap Install</h3><p>The first time, your phone asks to let your browser install apps. Tap <b>Settings</b>, allow it, then go back. You can switch it off again after.</p>
+      <div class="note"><b>Samsung says Auto Blocker stopped it?</b>Open Settings, then Security and privacy, then Auto Blocker. Turn it off, install the app, then turn it back on.</div></div></li>
+    <li><div><h3>If Play Protect shows a warning</h3><p>Google doesn't know this app yet. If it offers to scan the app, let it. If you see <b>More details</b>, tap it, then <b>Install anyway</b>.</p></div></li>
+    <li><div><h3>Open TrackMeManny</h3><p>It starts empty. Tap the plus button to add your first expense. The <b>Set up</b> page under Everything walks you through the rest.</p></div></li>
+  </ol>
+  <div class="win">
+    <h2>Install it on Windows</h2>
+    <p>Download the file and open it. There's nothing to install. If a blue box says Windows protected your PC, click <b>More info</b>, then <b>Run anyway</b>. It shows that for new apps it hasn't seen much.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Is it safe?</h2>
+  <ul class="plain">
+    <li><b>Your records stay with you</b>There's no server and no account. Everything is saved on your own phone or PC.</li>
+    <li><b>Why it asks for network access</b>Only so your own phone and PC can share records over your Wi-Fi. You connect them yourself with a private code.</li>
+    <li><b>All of its code is public</b>Anyone can read it <a href="https://github.com/Chezeki/TrackMeManny">on GitHub</a>, and the downloads are built from that same code.</li>
+    <li><b>Get it only from here</b>If someone sends you a TrackMeManny file, don't open it. Use this page instead.</li>
+  </ul>
+</section>
+
+<section id="help">
+  <h2>Good to know</h2>
+  <details><summary>How do I get updates?</summary><div><p>Come back here and download it again. Install it over the old one and your records stay.</p><p>To get told about updates on Android, use <a href="https://github.com/ImranR98/Obtainium/releases/latest">Obtainium</a>, a free app:</p><ol><li>Install Obtainium.</li><li>On your phone, tap <a href="obtainium://add/https://github.com/Chezeki/TrackMeManny">Add TrackMeManny to Obtainium</a>. If nothing happens, paste <b>https://github.com/Chezeki/TrackMeManny</b> into Add App.</li></ol></div></details>
+  <details><summary>Can other people see my records?</summary><div><p>No. Everyone who downloads it gets their own empty copy.</p></div></details>
+  <details><summary>What if I lose my phone?</summary><div><p>Your records are only on your devices, so save a backup now and then. In the app, open Everything, then Backup.</p></div></details>
+  <details><summary>It got the wrong amount from my receipt</summary><div><p>Other amounts it saw are listed under the box. Tap the right one, or type it. Flat, bright photos with the whole receipt in view work best. Handwritten receipts usually need typing.</p></div></details>
+  <details><summary>How do I remove it?</summary><div><p>Uninstall it like any other app. That also deletes the records on that phone, so save a backup first if you want to keep them.</p></div></details>
+  <details><summary>Does it work on iPhone?</summary><div><p>Not for now.</p></div></details>
+</section>
+
+<section>
+  <h2>Also from BISCT. CO.</h2>
+  <p><a href="https://chezeki.github.io/tama-na/"><b>Tama Na</b></a> blocks endless feeds like Reels and TikTok, and leaves your messages alone. It's free too.</p>
+</section>
+
+<footer class="end">
+  <img src="qr.svg" width="132" height="132" alt="QR code for this page" loading="lazy">
+  <p class="thanks">Thank you, come again</p>
+  <p>Scan to open this page on your phone</p>
+  <small>This isn't an official receipt, and BISCT. CO. isn't an official company. It's a hobby. The apps are made with Claude, Anthropic's AI, and shared as they are, with no guarantee. The logo is Biscuit, the pug in charge.</small>
+</footer>
+</main>
+<script>
+(function(){
+if(/iPhone|iPad|iPod/.test(navigator.userAgent))document.getElementById("iphone").hidden=false;
+// Point the buttons straight at the newest files. Without this they open the releases page, which works too.
+fetch("https://api.github.com/repos/Chezeki/TrackMeManny/releases/latest").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
+  d.assets.forEach(function(a){
+    var kind=/\.apk$/.test(a.name)?"[data-apk]":/\.exe$/.test(a.name)?"[data-exe]":"";
+    if(!kind||a.browser_download_url.indexOf("https://github.com/Chezeki/TrackMeManny/")!==0)return;
+    document.querySelectorAll(kind).forEach(function(l){l.href=a.browser_download_url});
+    if(kind==="[data-apk]")document.getElementById("ver").textContent="Version "+d.tag_name.replace("v","")+", "+(a.size/1048576).toFixed(1)+" MB.";
+  });
+}).catch(function(){});
+})();
+</script>
+</body>
+</html>
