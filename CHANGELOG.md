@@ -1,5 +1,8 @@
 # Changes
 
+## 1.4.1
+- Changing your mind in the camera or your photos no longer closes the form you were filling in.
+
 ## 1.4.0
 - Every plain dropdown is gone. Wallets and other short choices are buttons, and longer ones open as a list or a grid with icons.
 - A calendar of our own, with Today and Yesterday in one tap. A dot marks days that already have records.

@@ -81,28 +81,10 @@ jobs:
             grep -qE "Killing .*ph.trackmemanny.app.*in dying proc com.google" log.txt || { echo "closed or wrong color for some other reason"; exit 1; }
             [ $i = 4 ] && exit 1; sleep 20
           done
-          # Taps the buttons only a real phone has. This only reports: the test phone's camera and share sheet differ from yours.
-          see() { sleep "${2:-4}"; adb shell uiautomator dump /sdcard/w.xml > /dev/null 2>&1 || true; adb pull /sdcard/w.xml w.xml > /dev/null 2>&1 || true; adb exec-out screencap -p > shots/$1.png || true; }
-          tap() { python3 - "$1" <<'P' > at.txt && adb shell input tap $(cat at.txt) && echo "tapped $1" || echo "no $1 on screen"; }
-          import re,sys
-          s=open('w.xml',encoding='utf8').read()
-          for n in re.findall(r'<node [^>]*>',s):
-              t=re.search(r' text="([^"]*)"',n)[1]; d=re.search(r'content-desc="([^"]*)"',n)[1]
-              if sys.argv[1] in (t.strip(),d.strip()):
-                  a,b,c,e=map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n).groups())
-                  if c>a and e>b: print((a+c)//2,(b+e)//2); sys.exit()
-          sys.exit(1)
-          P
-          front() { echo "$1 opened: $(adb shell dumpsys window | grep -m1 mCurrentFocus || true)"; }
-          mkdir -p shots; adb logcat -c; adb shell am force-stop ph.trackmemanny.app; adb shell am start -W -n ph.trackmemanny.app/.MainActivity | grep Status; see home 10
-          tap "Add something"; see ring; tap Receipt; see form; tap Photos; see photos 6; front Photos; adb shell input keyevent BACK
-          see form2; tap "Take photo"; see camera 8; front Camera; adb shell input keyevent BACK; see form3; tap Close; see closed; tap Everything; see more
-          adb shell input swipe 500 1500 500 500; see more2; tap "Sheet in and out"; see sheet; tap "Share Excel"; see share 6; front Share
-          adb logcat -d | grep -A6 -E "Process: ph\.trackmemanny\.app|chromium.*Uncaught" && exit 1 || echo "no crashes while tapping"
+          python3 test/phone.py
           S
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, disable-animations: true, script: bash look.sh }
-      - { uses: actions/upload-artifact@v4, if: always(), with: { name: shots, path: shots, if-no-files-found: ignore } }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, script: bash look.sh }
 
   release:
     needs: [build, windows, android]
