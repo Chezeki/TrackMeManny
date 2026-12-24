@@ -51,7 +51,7 @@ for job in (receipt, camera, share):
         A('am', 'force-stop', APP); time.sleep(2); A('logcat', '-c'); A('am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(12); p = pid(); bad = ''
         try: job()
         except AssertionError as e: bad = str(e)
-        text = log(); crash = re.findall(r'.*(?:Process: ph\.trackmemanny\.app|chromium.*Uncaught).*', text)
+        text = log(); crash = re.findall(r'.*(?:Process: ph\.trackmemanny\.app|chromium.*Uncaught|ANR in ph\.trackmemanny).*', text)
         if crash: print(job.__name__, 'CRASHED', crash[:3]); sys.exit(1)
         if not bad and p and pid() == p: print(job.__name__, 'works', flush=True); break
         # A fresh test phone sometimes restarts Google's own services, which closes the apps using them. Only that earns another try.
