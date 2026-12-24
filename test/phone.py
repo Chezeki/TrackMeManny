@@ -20,12 +20,6 @@ def tap(t):
         time.sleep(2)
     raise AssertionError('no "%s" on the screen' % t)
 def sees(t): assert any(t in (a, d) for a, d, b in nodes()), 'expected "%s" on the screen' % t
-def front(t):
-    for _ in range(12):
-        f = re.findall(r'mCurrentFocus=.*', A('dumpsys', 'window'))
-        if f and t.lower() in f[0].lower(): time.sleep(2); return
-        time.sleep(2)
-    raise AssertionError('expected %s in front, got %s' % (t, f[:1]))
 def camera_open():
     """The emulated camera can take most of a minute the first time."""
     for _ in range(20):
@@ -43,7 +37,6 @@ def back_to(t):
         time.sleep(3)
         if any(t in (a, d) for a, d, b in nodes()): return
     raise AssertionError('expected "%s" after going back' % t)
-def back(): A('input', 'keyevent', 'BACK'); time.sleep(4)
 def scan(): tap('Add something'); tap('Receipt'); camera_open(); back_to('Photo of the receipt')
 
 def receipt():
@@ -64,8 +57,12 @@ def receipt():
 def camera():
     scan(); tap('Take photo'); camera_open(); tap('Shutter'); time.sleep(4); tap('Done'); time.sleep(4); sees('Your receipt')
 def share():
-    tap('Everything'); [A('input', 'swipe', '500', '1800', '500', '400') for _ in range(2)]; time.sleep(2); tap('Sheet in and out'); A('input', 'swipe', '500', '1700', '500', '900'); time.sleep(2); tap('Share Excel'); time.sleep(4); front('chooser')
-    assert any(a.endswith('.xlsx') for a, d, b in nodes()), 'the Excel file is not in the share sheet'
+    tap('Everything'); [A('input', 'swipe', '500', '1800', '500', '400') for _ in range(2)]; time.sleep(2); tap('Sheet in and out'); A('input', 'swipe', '500', '1700', '500', '900'); time.sleep(2); tap('Share Excel')
+    for _ in range(10):
+        l = [a for a, d, b in nodes()]
+        if any(a.startswith('Sharing') for a in l) and any(a.endswith('.xlsx') for a in l): return
+        time.sleep(3)
+    raise AssertionError('the Excel file is not in the share sheet')
 
 sp.run(['adb', 'push', 'receipt.jpg', '/sdcard/Pictures/x.jpg']); A('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Pictures/x.jpg')
 for job in (receipt, camera, share):
