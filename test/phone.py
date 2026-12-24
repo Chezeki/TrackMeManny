@@ -26,8 +26,20 @@ def front(t):
         if f and t.lower() in f[0].lower(): time.sleep(2); return
         time.sleep(2)
     raise AssertionError('expected %s in front, got %s' % (t, f[:1]))
+def camera_open():
+    """The emulated camera can take most of a minute the first time."""
+    for _ in range(20):
+        if any(t == 'Shutter' for a, d, b in nodes() for t in (a, d)): return
+        time.sleep(3)
+    raise AssertionError('the camera did not open')
+def back_to(t):
+    A('input', 'keyevent', 'BACK')
+    for _ in range(8):
+        time.sleep(3)
+        if any(t in (a, d) for a, d, b in nodes()): return
+    raise AssertionError('expected "%s" after going back' % t)
 def back(): A('input', 'keyevent', 'BACK'); time.sleep(4)
-def scan(): tap('Add something'); tap('Receipt'); time.sleep(6); front('camera'); back(); sees('Photo of the receipt')
+def scan(): tap('Add something'); tap('Receipt'); camera_open(); back_to('Photo of the receipt')
 
 def receipt():
     """Receipt opens the camera by itself, changing your mind keeps the form, and a photo fills in the amount and the date."""
@@ -40,7 +52,7 @@ def receipt():
     else: raise AssertionError('the reader took too long')
     assert any('410.5' in a for a, d, b in nodes()), 'wrong amount: %s' % l; print('read 410.50 from the test receipt')
 def camera():
-    scan(); tap('Take photo'); time.sleep(4); tap('Shutter'); time.sleep(4); tap('Done'); time.sleep(4); sees('Your receipt')
+    scan(); tap('Take photo'); camera_open(); tap('Shutter'); time.sleep(4); tap('Done'); time.sleep(4); sees('Your receipt')
 def share():
     tap('Everything'); [A('input', 'swipe', '500', '1800', '500', '400') for _ in range(2)]; time.sleep(2); tap('Sheet in and out'); A('input', 'swipe', '500', '1700', '500', '900'); time.sleep(2); tap('Share Excel'); time.sleep(4); front('chooser')
     assert any(a.endswith('.xlsx') for a, d, b in nodes()), 'the Excel file is not in the share sheet'
