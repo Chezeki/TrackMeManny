@@ -524,7 +524,7 @@ const scanForm = () => {
   const take = async f => {
     if (!f) return; const me = ++turn1; if (shut) shut(); typed = typed && !!amtOf(a); alt.replaceChildren(); let url; try { pic1 = await smaller(f); } catch (e) { toast('That photo couldn\'t be opened. Try a JPG or PNG.'); return; }
     dirty = true; prev.replaceChildren(h('img', { src: pic1, alt: 'Your receipt' }), bar); prev.classList.add('go'); rest.hidden = false; bar.hidden = false; bar.style.setProperty('--p', .04); msg.className = 'sm'; msg.textContent = 'Reading the receipt...'; prev.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    let r = null; try { r = await Scan.read(f, p => { if (me === turn1) bar.style.setProperty('--p', p); }); } catch (e) {} if (me !== turn1 || !prev.isConnected) return; prev.classList.remove('go'); bar.hidden = true;
+    let r = null; try { r = await Scan.read(f, p => { if (me === turn1) bar.style.setProperty('--p', p); }); } catch (e) { console.warn('receipt reader: ' + (e && e.message || e)); } if (me !== turn1 || !prev.isConnected) return; prev.classList.remove('go'); bar.hidden = true;
     if (!r) { msg.textContent = 'This device couldn\'t read it. Type the amount, and the photo is still saved.'; return; }
     if (r.date && !dated) d.value = r.date; if (r.amt && !typed) a.value = String(r.amt / 100);
     const both = r.amt && r.date; msg.className = 'sm' + (r.amt && r.amtSure === 2 && r.date ? ' ok' : ' look'); msg.textContent = !r.amt ? 'Couldn\'t find the total. Type it in.' : (both ? 'Got the amount and the date.' : 'Got the amount, but no date, so it\'s set to today.') + (r.amtSure === 2 ? '' : ' Give the amount a quick look.'); alts(typed ? [] : r.others); check2();
