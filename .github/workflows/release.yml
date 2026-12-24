@@ -47,7 +47,10 @@ jobs:
       - name: Read a receipt in the real app
         shell: pwsh
         run: |
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"; $p = Start-Process .\TrackMeManny.exe -PassThru
+          for ($i = 0; $i -lt 30 -and (Get-Process msedgewebview2 -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          Write-Host "old windows left: $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333 --remote-allow-origins=*"; $p = Start-Process .\TrackMeManny.exe -PassThru; Start-Sleep 8; $p.Refresh()
+          Write-Host "running: $(-not $p.HasExited) window: '$($p.MainWindowTitle)'"; Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Select-Object -First 1 | ForEach-Object { Write-Host $_.CommandLine }
           node pc.mjs; $code = $LASTEXITCODE; Stop-Process -Id $p.Id -Force; exit $code
 
   android:
