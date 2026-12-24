@@ -1,5 +1,12 @@
 # Changes
 
+## 1.4.0
+- Every plain dropdown is gone. Wallets and other short choices are buttons, and longer ones open as a list or a grid with icons.
+- A calendar of our own, with Today and Yesterday in one tap. A dot marks days that already have records.
+- Receipt photos: Take photo opens the camera, and Photos opens your recent pictures. On a PC you can also drag or paste one.
+- Save your records as an Excel file with a tab for each thing, or share it straight from your phone.
+- Back closes an open list or calendar first, not the whole form.
+
 ## 1.3.0
 - A new way to pick a category: your usual ones are one tap away, and the rest open as a grid of icons with the kinds right under them. You can still search and add new ones.
 - Bigger page and section titles, with icons for expenses, bills, wallets and home tiles.

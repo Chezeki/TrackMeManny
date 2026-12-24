@@ -17,7 +17,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TrackMeManny")]
 [assembly: AssemblyProduct("TrackMeManny")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 static class Program {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
@@ -79,7 +79,7 @@ class Window : Form {
         var m = Json().Deserialize<Dictionary<string, object>>(e.TryGetWebMessageAsString()); string id = (string)m["id"], name = (string)m["name"]; var a = ((System.Collections.IEnumerable)m["args"]).Cast<object>().Select(x => (string)x).ToArray(); loaded = true;
         if (name == "saveDoc") { SaveDoc(id, a); return; }
         Action work = () => { try { Reply(id, true, Work(name, a)); } catch (Exception x) { Reply(id, false, x.Message); } };
-        if (name == "send" || name == "find") ThreadPool.QueueUserWorkItem(_ => work()); else if (name == "answer") work(); else try { files.Add(work); } catch (InvalidOperationException) { }
+        if (name == "send" || name == "find" || name == "recent" || name == "recentGet") ThreadPool.QueueUserWorkItem(_ => work()); else if (name == "answer") work(); else try { files.Add(work); } catch (InvalidOperationException) { }
     }
     string Work(string name, string[] a) {
         switch (name) {
@@ -94,15 +94,16 @@ class Window : Form {
             case "address": return string.Join(" or ", Link.Addresses().Select(x => x[0]).Take(2));
             case "autoBackup": { string f = store.Read("backup"); if (f == "") return "none"; File.WriteAllText(f, a[0], new UTF8Encoding(false)); return "ok"; }
             case "look": store.Write("look", a[0] + "|" + a[1]); BeginInvoke((Action)(() => Tint(a[1] == "1"))); return "ok";
+            case "recent": return Json().Serialize(Pics.Latest(Pics.Folders(), 11)); case "recentGet": return Pics.Get(a[0]);
             case "ready": case "exit": case "remind": return "ok"; default: throw new Exception("unknown " + name);
         }
     }
     /// A phone or another PC asked something. The screens hold the data, so they answer.
     string Ask(string text) { string id = Interlocked.Increment(ref askId).ToString(); var t = asks[id] = new TaskAnswer(); try { Js("hostEvent('ask'," + Q(id) + "," + Q(text) + ")"); if (!t.Done.Wait(20000)) throw new Exception("slow"); return t.Text; } finally { TaskAnswer x; asks.TryRemove(id, out x); } }
     void SaveDoc(string id, string[] a) {
-        using (var d = new SaveFileDialog { FileName = a[0], Filter = a[1] == "text/csv" ? "CSV file|*.csv" : "TrackMeManny backup|*.json", OverwritePrompt = true }) {
+        using (var d = new SaveFileDialog { FileName = a[0], Filter = a[3] == "xlsx" ? "Excel file|*.xlsx" : a[1] == "text/csv" ? "CSV file|*.csv" : "TrackMeManny backup|*.json", OverwritePrompt = true }) {
             if (d.ShowDialog(this) != DialogResult.OK) { Reply(id, true, "cancel"); return; } string f = d.FileName;
-            files.Add(() => { try { File.WriteAllText(f, a[2], new UTF8Encoding(false)); if (a[3] == "backup") store.Write("backup", f); Reply(id, true, "ok"); } catch { Reply(id, false, "bad"); } });
+            files.Add(() => { try { if (a[3] == "xlsx") File.WriteAllBytes(f, Convert.FromBase64String(a[2])); else File.WriteAllText(f, a[2], new UTF8Encoding(false)); if (a[3] == "backup") store.Write("backup", f); Reply(id, true, "ok"); } catch { Reply(id, false, "bad"); } });
         }
     }
 }

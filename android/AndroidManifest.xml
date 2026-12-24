@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ph.trackmemanny.app" android:versionCode="9" android:versionName="1.3.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ph.trackmemanny.app" android:versionCode="10" android:versionName="1.4.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
     <!-- INTERNET is only for syncing with your own PC on the same Wi-Fi. -->
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -9,6 +9,8 @@
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|fontScale|locale|layoutDirection|density">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <!-- Only for Share: the app you pick may read that one file. -->
+        <provider android:name=".Files" android:authorities="ph.trackmemanny.app.files" android:exported="false" android:grantUriPermissions="true"/>
         <receiver android:name=".Remind" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
         </receiver>

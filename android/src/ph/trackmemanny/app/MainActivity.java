@@ -79,6 +79,12 @@ public class MainActivity extends Activity {
             case "find": { JSONArray j = new JSONArray(); for (Link.Peer p : new Link(a[0]).find()) j.put(new JSONObject().put("host", p.host).put("port", p.port).put("name", p.name)); return j.toString(); }
             case "remind": Remind.set(this, a[0]); if (new JSONArray(a[0]).length() > 0) askNotify(); return "ok";
             case "lock": { boolean on = a[0].equals("1"); if (on && !((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isDeviceSecure()) return "nopin"; prefs.edit().putBoolean("lock", on).apply(); runOnUiThread(new Runnable() { @Override public void run() { secure(); } }); return "ok"; }
+            case "share": {
+                File d = new File(getCacheDir(), "share"); d.mkdirs(); File[] old = d.listFiles(); if (old != null) for (File f : old) f.delete();
+                File f = new File(d, a[0].replaceAll("[^A-Za-z0-9 ._-]", "")); try (OutputStream o = new FileOutputStream(f)) { o.write(bytes(a[2], a[3])); }
+                Uri u = new Uri.Builder().scheme("content").authority(getPackageName() + ".files").appendPath(f.getName()).build(); final Intent i = new Intent(Intent.ACTION_SEND).setType(a[1]).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); i.setClipData(android.content.ClipData.newRawUri("", u));
+                runOnUiThread(new Runnable() { @Override public void run() { try { startActivity(Intent.createChooser(i, "Share your records")); reply(id, true, "ok"); } catch (RuntimeException e) { reply(id, false, "bad"); } } }); return null;
+            }
             case "saveDoc": saveId = id; saveText = a[2]; saveKind = a[3]; { final Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(a[1]).putExtra(Intent.EXTRA_TITLE, a[0]); runOnUiThread(new Runnable() { @Override public void run() { try { startActivityForResult(i, SAVE); } catch (ActivityNotFoundException e) { saveId = null; reply(id, false, "bad"); } } }); } return null;
             case "autoBackup": { String u = prefs.getString("backup", ""); if (u.isEmpty()) return "none"; writeTo(Uri.parse(u), a[0]); return "ok"; }
             case "exit": runOnUiThread(new Runnable() { @Override public void run() { moveTaskToBack(true); } }); return "ok";
@@ -95,20 +101,25 @@ public class MainActivity extends Activity {
     static void put(File f, String t) throws IOException { File tmp = new File(f.getPath() + ".tmp"); try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(t.getBytes("UTF-8")); o.getFD().sync(); } if (!tmp.renameTo(f)) throw new IOException("rename"); }
     /** The last good file is kept beside the new one, in case the phone dies in the middle. */
     void write(String name, String t) throws IOException { File f = new File(dir, name + ".json"), p = new File(dir, name + ".prev.json"), n = new File(dir, name + ".new"); put(n, t); if (f.exists()) f.renameTo(p); if (!n.renameTo(f)) throw new IOException("rename"); }
-    void writeTo(Uri u, String t) throws IOException { try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new IOException("closed"); o.write(t.getBytes("UTF-8")); } }
+    byte[] bytes(String t, String kind) throws IOException { return "xlsx".equals(kind) ? android.util.Base64.decode(t, android.util.Base64.DEFAULT) : t.getBytes("UTF-8"); }
+    void writeTo(Uri u, String t) throws IOException { writeTo(u, t.getBytes("UTF-8")); }
+    void writeTo(Uri u, byte[] t) throws IOException { try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new IOException("closed"); o.write(t); } }
 
     boolean pick(ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams p) {
         if (picking != null) picking.onReceiveValue(null); picking = cb; camera = null;
         boolean image = false; for (String t : p.getAcceptTypes()) if (t.startsWith("image/")) image = true;
-        Intent get = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*"), show = Intent.createChooser(get, image ? "Receipt photo" : "Pick a file");
-        if (image) try {
+        Intent files = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+        if (!image) return open(files) || none();
+        if (p.isCaptureEnabled()) try {
             ContentValues v = new ContentValues(); v.put(MediaStore.Images.Media.DISPLAY_NAME, "receipt-" + System.currentTimeMillis() + ".jpg"); v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
             camera = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
-            if (camera != null) show.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, camera).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION)});
-        } catch (RuntimeException e) { camera = null; /* gallery still works */ }
-        try { startActivityForResult(show, PICK); } catch (ActivityNotFoundException e) { picking = null; dropCamera(); return false; }
-        return true;
+            if (camera != null && open(new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, camera).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION))) return true; dropCamera();
+        } catch (RuntimeException e) { dropCamera(); /* photos still work */ }
+        /* Android's own photo sheet: recent photos slide up, and the app only gets the one that is picked. Older phones open the gallery. */
+        return open(new Intent("android.provider.action.PICK_IMAGES").setType("image/*")) || open(new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)) || open(files) || none();
     }
+    boolean open(Intent i) { try { startActivityForResult(i, PICK); return true; } catch (ActivityNotFoundException e) { return false; } catch (SecurityException e) { return false; } }
+    boolean none() { picking = null; return false; }
     void dropCamera() { if (camera != null) try { getContentResolver().delete(camera, null, null); } catch (RuntimeException e) { /* already gone */ } camera = null; }
     boolean shot() { if (camera == null) return false; try (InputStream in = getContentResolver().openInputStream(camera)) { return in != null && in.read() >= 0; } catch (Exception e) { return false; } }
 
@@ -117,11 +128,11 @@ public class MainActivity extends Activity {
             Uri u = data == null ? null : data.getData(); if (u != null) dropCamera(); else if (result == RESULT_OK && shot()) u = camera; else dropCamera();
             picking.onReceiveValue(u == null ? null : new Uri[]{u}); picking = null;
         } else if (what == SAVE && saveId != null) {
-            final String id = saveId, t = saveText; final boolean keep = "backup".equals(saveKind); saveId = saveText = null;
+            final String id = saveId, t = saveText; final String kind = saveKind; final boolean keep = "backup".equals(kind); saveId = saveText = null;
             if (result != RESULT_OK || data == null || data.getData() == null) { reply(id, true, "cancel"); return; }
             final Uri u = data.getData();
             files.execute(new Runnable() { @Override public void run() { try {
-                writeTo(u, t);
+                writeTo(u, bytes(t, kind));
                 if (keep) { String v = ""; try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); v = u.toString(); } catch (RuntimeException e) { /* this place doesn't allow automatic backups */ } prefs.edit().putString("backup", v).apply(); }
                 reply(id, true, "ok"); } catch (Throwable e) { reply(id, false, "bad"); } } });
         } else if (what == UNLOCK) { unlocking = false; if (result == RESULT_OK) { left = 0; web.setVisibility(View.VISIBLE); } else finish(); }
