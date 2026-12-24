@@ -1,5 +1,12 @@
 # Changes
 
+## 1.5.0
+- Receipts read themselves. Tap Receipt, take a photo, and the amount and date are filled in. If it picked the wrong number, the other amounts on the receipt are one tap away.
+- Save and snap another, for a pile of receipts. Details can wait.
+- It warns you when an expense with the same amount and date is already there.
+- All the reading happens on your device, with no internet. That makes the app bigger, about 14 MB.
+- Share with friends has the download link.
+
 ## 1.4.1
 - Changing your mind in the camera or your photos no longer closes the form you were filling in.
 

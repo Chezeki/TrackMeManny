@@ -17,7 +17,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TrackMeManny")]
 [assembly: AssemblyProduct("TrackMeManny")]
-[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 static class Program {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
@@ -27,6 +27,7 @@ static class Program {
 
     public static byte[] Inside(string name) { using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) { if (s == null) return null; var b = new byte[s.Length]; int k = 0, r; while ((r = s.Read(b, k, b.Length - k)) > 0) k += r; return b; } }
     /// The window component travels inside the exe and is unpacked once.
+    public static byte[] Unzip(byte[] b) { if (b == null) return null; using (var z = new System.IO.Compression.GZipStream(new MemoryStream(b), System.IO.Compression.CompressionMode.Decompress)) using (var o = new MemoryStream()) { z.CopyTo(o); return o.ToArray(); } }
     public static void Unpack() { Directory.CreateDirectory(Lib); foreach (var n in new[] { "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll" }) { string f = Path.Combine(Lib, n); byte[] b = Inside(n); if (!File.Exists(f) || new FileInfo(f).Length != b.Length) File.WriteAllBytes(f, b); } }
 
     [STAThread] static void Main() {
@@ -66,6 +67,8 @@ class Window : Form {
             await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Local, "window")));
             var c = web.CoreWebView2; var s = c.Settings; s.AreDevToolsEnabled = false; s.IsStatusBarEnabled = false; s.AreBrowserAcceleratorKeysEnabled = false; s.IsPasswordAutosaveEnabled = false; s.IsGeneralAutofillEnabled = false;
             bool first = true; c.NavigationStarting += (a, n) => { if (first) first = false; else n.Cancel = true; }; c.NewWindowRequested += (a, n) => n.Handled = true; c.WebMessageReceived += Message;
+            /* app.invalid is not a real place: the receipt reader's files come from inside the app. */
+            c.AddWebResourceRequestedFilter("https://app.invalid/*", CoreWebView2WebResourceContext.All); c.WebResourceRequested += (a, q) => { byte[] b = null; try { string n = "read/" + Path.GetFileName(new Uri(q.Request.Uri).LocalPath); b = Program.Inside(n) ?? Program.Unzip(Program.Inside(n + ".gz")); } catch { } q.Response = c.Environment.CreateWebResourceResponse(b == null ? null : new MemoryStream(b), b == null ? 404 : 200, b == null ? "Not found" : "OK", "Access-Control-Allow-Origin: *\nContent-Type: application/octet-stream"); };
             web.NavigateToString(Encoding.UTF8.GetString(Program.Inside("app.html")).Replace("<html lang=\"en\">", "<html lang=\"en\" data-look=\"" + Look()[0] + "\">"));
         } catch (WebView2RuntimeNotFoundException) { MessageBox.Show("Windows is missing a part this app needs, called WebView2 Runtime. Get it free from Microsoft: search \"WebView2 Runtime\" on microsoft.com, install it, then open TrackMeManny again.", "TrackMeManny"); Close(); }
         catch (Exception x) { MessageBox.Show("TrackMeManny couldn't open its window.\n\n" + x.Message, "TrackMeManny"); Close(); }

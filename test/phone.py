@@ -22,20 +22,26 @@ def tap(t):
 def sees(t): assert any(t in (a, d) for a, d, b in nodes()), 'expected "%s" on the screen' % t
 def front(t): w = A('dumpsys', 'window'); f = re.findall(r'mCurrentFocus=.*', w); assert f and t.lower() in f[0].lower(), 'expected %s in front, got %s' % (t, f[:1])
 def back(): A('input', 'keyevent', 'BACK'); time.sleep(4)
-def form(): tap('Add something'); tap('Receipt'); sees('New expense')
+def scan(): tap('Add something'); tap('Receipt'); time.sleep(4); front('camera'); back(); sees('Photo of the receipt')
 
-def photos():
-    form(); tap('Photos'); time.sleep(3); front('photopicker'); back(); sees('New expense')
-    tap('Photos'); time.sleep(3); cells = [b for a, d, b in nodes() if 'taken on' in d]; assert cells, 'no recent photos listed'; press(cells[0]); time.sleep(3); sees('Remove photo')
+def receipt():
+    """Receipt opens the camera by itself, changing your mind keeps the form, and a photo fills in the amount and the date."""
+    scan(); tap('Photos'); time.sleep(3); front('photopicker'); back(); sees('Photo of the receipt')
+    tap('Photos'); time.sleep(3); cells = [b for a, d, b in nodes() if 'taken on' in d]; assert cells, 'no recent photos listed'; press(cells[0])
+    for _ in range(40):
+        l = [a for a, d, b in nodes()]
+        if any(a.startswith('Got the amount and the date') for a in l): break
+        assert not any("couldn't read it" in a or "couldn&#39;t read it" in a for a in l), 'the reader did not start on this phone'; time.sleep(3)
+    else: raise AssertionError('the reader took too long')
+    assert any('410.5' in a for a, d, b in nodes()), 'wrong amount: %s' % l; print('read 410.50 from the test receipt')
 def camera():
-    form(); tap('Take photo'); time.sleep(4); front('camera'); back(); sees('New expense')
-    tap('Take photo'); time.sleep(4); tap('Shutter'); time.sleep(4); tap('Done'); time.sleep(4); sees('Remove photo')
+    scan(); tap('Take photo'); time.sleep(4); tap('Shutter'); time.sleep(4); tap('Done'); time.sleep(4); sees('Your receipt')
 def share():
     tap('Everything'); [A('input', 'swipe', '500', '1800', '500', '400') for _ in range(2)]; time.sleep(2); tap('Sheet in and out'); A('input', 'swipe', '500', '1700', '500', '900'); time.sleep(2); tap('Share Excel'); time.sleep(4); front('chooser')
     assert any(a.endswith('.xlsx') for a, d, b in nodes()), 'the Excel file is not in the share sheet'
 
-A('screencap', '-p', '/sdcard/Pictures/x.png'); A('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Pictures/x.png')
-for job in (photos, camera, share):
+sp.run(['adb', 'push', 'receipt.jpg', '/sdcard/Pictures/x.jpg']); A('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Pictures/x.jpg')
+for job in (receipt, camera, share):
     for go in range(5):
         A('am', 'force-stop', APP); time.sleep(2); A('logcat', '-c'); A('am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(12); p = pid(); bad = ''
         try: job()

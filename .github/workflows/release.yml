@@ -21,7 +21,7 @@ jobs:
         run: |
           node test/core.test.js && node build.js && android/build.sh && windows/build.sh
           if unzip -l android/out/aligned.apk | grep seed.json; then echo "Personal data inside. Stopping."; exit 1; fi
-          mkdir files && cp android/out/aligned.apk windows/out/TrackMeManny.exe test/phone.py files/
+          mkdir files && cp android/out/aligned.apk windows/out/TrackMeManny.exe test/phone.py test/pc.mjs test/receipt.jpg files/
       - uses: actions/upload-artifact@v4
         with: { name: files, path: files }
 
@@ -44,6 +44,11 @@ jobs:
             if ($p.HasExited -or -not (Test-Path $data)) { exit 1 }
             $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(15000)) { Write-Host "It didn't close"; exit 1 }
           }
+      - name: Read a receipt in the real app
+        shell: pwsh
+        run: |
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"; $p = Start-Process .\TrackMeManny.exe -PassThru
+          node pc.mjs; $code = $LASTEXITCODE; Stop-Process -Id $p.Id -Force; exit $code
 
   android:
     needs: build

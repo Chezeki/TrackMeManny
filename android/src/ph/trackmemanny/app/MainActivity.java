@@ -32,6 +32,12 @@ public class MainActivity extends Activity {
         secure();
         setTheme(dark() ? R.style.Dark : R.style.App); web = new WebView(this); paint(dark()); WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(false); s.setSaveFormData(false);
         web.setWebViewClient(new WebViewClient() {
+            /** app.invalid is not a real place: these files come from inside the app, and nothing else is answered. */
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest q) {
+                Uri u = q.getUrl(); if (!"app.invalid".equals(u.getHost())) return null; java.util.Map<String, String> h = new java.util.HashMap<String, String>(); h.put("Access-Control-Allow-Origin", "*");
+                try { String n = u.getLastPathSegment(); return new WebResourceResponse(n.endsWith(".wasm") ? "application/wasm" : n.endsWith(".onnx") ? "application/octet-stream" : "text/plain", n.endsWith(".js") || n.endsWith(".txt") ? "UTF-8" : null, 200, "OK", h, getAssets().open("read/" + new File(n).getName())); }
+                catch (IOException e) { return new WebResourceResponse("text/plain", "UTF-8", 404, "Not found", h, new ByteArrayInputStream(new byte[0])); }
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; }
         });
         web.setWebChromeClient(new WebChromeClient() { @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) { return pick(cb, p); } });
