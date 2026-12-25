@@ -1,5 +1,9 @@
 # Changes
 
+## 1.5.1
+- Phone and PC now says where to find the code, for TrackMeManny on your PC and for Castra.
+- The old Central Hub page is gone, since Castra does that now.
+
 ## 1.5.0
 - Receipts read themselves. Tap Receipt, take a photo, and the amount and date are filled in. If it picked the wrong number, the other amounts on the receipt are one tap away.
 - Save and snap another, for a pile of receipts. Details can wait.

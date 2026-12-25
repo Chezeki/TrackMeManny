@@ -482,7 +482,7 @@ C.backup = (s, today) => JSON.stringify({ app: 'trackmemanny', kind: 'backup', v
 /* Restoring only fills in what's missing or older, so an old backup can't undo newer work. */
 C.restore = (text, s) => { let j; try { j = JSON.parse(text); } catch (e) { return { error: 'This isn\'t a TrackMeManny backup.' }; } if (!j || j.app !== 'trackmemanny' || !Array.isArray(j.recs)) return { error: 'This isn\'t a TrackMeManny backup.' }; const ok = j.recs.filter(C.valid), use = ok.filter(r => C.newer(r, s[r.id])); return { made: j.made, recs: use, n: use.filter(r => r.k === 'tx' && !r.del).length, bad: j.recs.length - ok.length }; };
 
-/* ---------- for Central Hub, later ---------- */
+/* ---------- a small read-only summary for Castra ---------- */
 /* A small read-only summary another app could show. Nothing sends it anywhere yet: see docs in README. */
 C.hubFeed = (s, today, now) => {
   const f = C.safe(s, today), d = C.debts(s).filter(x => x.left > 0), sum = k => d.filter(x => x.dir === k).reduce((n, x) => n + x.left, 0);

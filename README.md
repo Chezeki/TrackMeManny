@@ -27,7 +27,7 @@ Build with `node build.js`, then `android/build.sh` or `windows/build.sh`.
 Records stay on your devices. Never add a backup, a signing key, or an app built with your own data to this repository. `.gitignore` blocks the usual names.
 
 ## Later
-`hubFeed()` in `app/core.js` makes a small read-only summary (safe to spend, bills due) that another app could show. Nothing uses it yet.
+`hubFeed()` in `app/core.js` makes a small read-only summary (safe to spend, bills due) that Castra, another BISCT. CO. app, shows on the PC. The phone sends it over your own Wi-Fi, and only after you type Castra's code.
 
 ## Releasing
 Raise the version in `android/AndroidManifest.xml` and `windows/App.cs`, add a section to `CHANGELOG.md`, and push to `main`. GitHub tests it, opens it on Windows and Android, then signs and releases it.
