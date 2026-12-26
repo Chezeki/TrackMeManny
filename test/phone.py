@@ -54,6 +54,21 @@ def receipt():
         assert not any("couldn't read it" in a or "couldn&#39;t read it" in a for a in l), 'the reader did not start on this phone'; time.sleep(3)
     else: raise AssertionError('the reader took too long')
     assert any('410.5' in a for a, d, b in nodes()), 'wrong amount: %s' % l; print('read 410.50 from the test receipt')
+def heic():
+    """Samsung phones can save photos as HEIC, which the web view can't open but Android can."""
+    sp.run(['adb', 'push', 'receipt.heic', '/sdcard/Pictures/y.heic']); A('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Pictures/y.heic'); time.sleep(4)
+    scan(); tap('Photos'); was = None
+    for _ in range(10):
+        time.sleep(2); cells = [b for a, d, b in nodes() if 'taken on' in d]
+        if len(cells) > 1 and cells == was: break
+        was = cells
+    assert len(cells or []) > 1, 'the HEIC photo is not in the list'; press(cells[0])
+    for _ in range(40):
+        l = [a for a, d, b in nodes()]
+        if any(a.startswith('Got the amount') for a in l): break
+        assert not any('HEIC photo' in a for a in l), 'Android could not open the HEIC photo'; time.sleep(3)
+    else: raise AssertionError('the HEIC photo was not read')
+    assert '205' in l, 'wrong amount: %s' % l; print('read 205 from the HEIC photo')
 def camera():
     scan(); tap('Take photo'); camera_open(); tap('Shutter'); time.sleep(4); tap('Done'); time.sleep(4); sees('Your receipt')
 def share():
@@ -65,7 +80,7 @@ def share():
     raise AssertionError('the Excel file is not in the share sheet')
 
 sp.run(['adb', 'push', 'receipt.jpg', '/sdcard/Pictures/x.jpg']); A('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Pictures/x.jpg')
-for job in (receipt, camera, share):
+for job in (receipt, heic, camera, share):
     for go in range(5):
         A('am', 'force-stop', APP); time.sleep(2); A('logcat', '-c'); A('am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(12); p = pid(); bad = ''
         try: job()

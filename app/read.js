@@ -37,11 +37,15 @@ const Read = (() => {
   R.lines = l => { if (!l.length) return []; const tilt = l.map(b => [b.t, b.w]).sort((a, b) => a[0] - b[0]); let half = tilt.reduce((n, b) => n + b[1], 0) / 2, t = 0; for (const [a, w] of tilt) if ((half -= w) <= 0) { t = a; break; } const c = Math.cos(t), s = Math.sin(t), q = l.map(b => ({ ...b, u: b.cx * c + b.cy * s, v: b.cy * c - b.cx * s })).sort((a, b) => a.v - b.v), rows = [];
     for (const b of q) { const r = rows.filter(r => Math.abs(r.v - b.v) < Math.min(r.h, b.h) * .5).sort((x, y) => Math.abs(x.v - b.v) - Math.abs(y.v - b.v))[0]; if (r) { r.l.push(b); r.v = r.l.reduce((n, x) => n + x.v, 0) / r.l.length; r.h = Math.max(r.h, b.h); } else rows.push({ v: b.v, h: b.h, l: [b] }); }
     return rows.sort((a, b) => a.v - b.v).map(r => { r.l.sort((a, b) => a.u - b.u); return { t: r.l.map(b => b.txt).join('  '), h: r.h, sure: Math.min(...r.l.map(b => b.sure)) }; }); };
+  const UPSIDE = .82;
   R.see = async (e, p, tell) => {
     const go = async (q, only, had) => { const l = had || await R.find(e, q, 1280), pick = only ? l.slice().sort((a, b) => b.w * b.h - a.w * a.h).slice(0, only) : l, r = []; for (const [i, b] of pick.entries()) { const x = await R.text(e, q, b); if (x.t && x.sure > .5) r.push({ ...b, txt: x.t, sure: x.sure }); if (tell && !only) tell((i + 1) / pick.length); } return { all: l, r }; };
     let boxes = await R.find(e, p, 1280); const tall = boxes.filter(b => b.h > b.w * 1.5).length;
     if (boxes.length > 3 && tall > boxes.length * .6) { const a = turn(p), b = turn(turn(a)), s = x => x.r.reduce((n, y) => n + y.sure, 0); const x = await go(a, 8), y = await go(b, 8), up = s(x) >= s(y); p = up ? a : b; boxes = (up ? x : y).all; }
-    return R.lines((await go(p, 0, boxes)).r);
+    let got = (await go(p, 0, boxes)).r; const clear = l => l.reduce((n, b) => n + b.sure, 0);
+    /* Upside down, most of it reads as nonsense. Then the other way up gets a try. */
+    if (boxes.length > 3 && clear(got) < boxes.length * UPSIDE) { const q = turn(turn(p)), o = (await go(q, 0)).r; if (clear(o) > clear(got)) got = o; }
+    return R.lines(got);
   };
   /* ---------- making sense of it ---------- */
   const MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' '), pad = n => String(n).padStart(2, '0');

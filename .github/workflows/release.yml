@@ -19,9 +19,9 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends aapt apksigner dalvik-exchange zipalign libandroid-23-java android-sdk-platform-23 android-framework-res mono-devel
       - name: Test and build
         run: |
-          node test/core.test.js && node build.js && android/build.sh && windows/build.sh
+          node test/core.test.js && node test/files.test.js && node build.js && android/build.sh && windows/build.sh
           if unzip -l android/out/aligned.apk | grep seed.json; then echo "Personal data inside. Stopping."; exit 1; fi
-          mkdir files && cp android/out/aligned.apk windows/out/TrackMeManny.exe test/phone.py test/pc.mjs test/receipt.jpg files/
+          mkdir files && cp android/out/aligned.apk windows/out/TrackMeManny.exe test/phone.py test/pc.mjs test/receipt.jpg test/receipt.heic files/
       - uses: actions/upload-artifact@v4
         with: { name: files, path: files }
 

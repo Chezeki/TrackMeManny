@@ -108,7 +108,7 @@ up(C.recat(s, { cat: 'Food', sub: '' }, { cat: 'FOOD', sub: '' }), 207); eq([s.q
 const csv = '"How to",,\r\nDate,Category,Expense Name,Type,Amount (In INR),Payment Mode,Account,Notes\n9 Sep 2026,Food,"Self, care",Variable,"1,091.00",Cash,G-Cash,"say ""hi"""\n9 Sep 2026,Food,X,Variable,50.00,Cash,Maya,a\n9 Sep 2026,Food,X,Variable,50.00,Cash,Maya,a\n,,,,0.00,,,\nnope,Food,X,,20,,,z\n';
 s = S([]); let r = C.fromCsv(csv, s, 5); eq([r.added, r.bad, r.recs.find(x => x.amt === 109100).w], [3, 1, 'w_gcash'], 'csv in'); C.merge(s, r.recs);
 eq([C.fromCsv(csv, s, 9).added, s.w_maya.name], [0, 'Maya'], 'csv twice'); eq(!!C.fromCsv('a,b\n1,2', s, 1).error, true, 'wrong file');
-s = S([tx({ note: '=1+1,"x"', f: { With: 'Ana' } })]); eq(C.csvRows(C.toCsv(s))[1].slice(-2), ["'=1+1,\"x\"", 'Ana'], 'csv out');
+s = S([tx({ note: '=1+1,"x"', f: { With: 'Ana' } })]); eq(C.csvRows(C.toCsv(s))[1].filter((v, i) => i === 8 || i === 12), ["'=1+1,\"x\"", 'Ana'], 'csv out');
 // sync: random edits on three devices always end up the same
 let seed = 7; const rnd = k => (seed = (seed * 48271) % 2147483647) % k, dev = [S([]), S([]), S([])];
 const sync = (a, b) => { const d = JSON.parse(JSON.stringify(C.answer(b, { t: 'index', idx: C.index(a) }))); C.merge(a, d.send); C.answer(b, { t: 'put', recs: [...d.need.map(i => a[i]), ...Object.values(a).filter(x => b[x.id] && b[x.id].u === x.u)] }); };

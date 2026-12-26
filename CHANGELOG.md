@@ -1,5 +1,14 @@
 # Changes
 
+## 1.5.2
+- Much faster with a lot of records. With 15,000 of them, Home opens about 10 times quicker.
+- Bringing the app's own CSV back in works properly. Before, it counted money in as spending and added everything twice.
+- Sheets saved in more ways can be read: more date styles, day-first dates, semicolons, tabs, and Excel's older formats that broke letters like ñ.
+- It tells you when rows from a sheet may be doubles of what you already typed in.
+- A second receipt no longer keeps the amount of the first one when it can't be read. Upside-down receipts can be read too, and so can HEIC photos on Android.
+- Broken rows in a backup are skipped, and it says how many.
+- If one of your devices has a wrong clock, an edit on one and a delete on the other can't get stuck out of step anymore.
+
 ## 1.5.1
 - Phone and PC now says where to find the code, for TrackMeManny on your PC and for Castra.
 - The old Central Hub page is gone, since Castra does that now.

@@ -15,6 +15,7 @@ Needs Node, `mono-devel` and Ubuntu's packages: `aapt apksigner dalvik-exchange 
 
 ```
 node test/core.test.js    # the money logic, in seconds
+node test/files.test.js   # messy sheets, odd backups, and files piled onto each other
 node build.js             # out/index.html is the clickable draft, out/app.html is the real app
 android/build.sh          # run build.js first. Makes an unsigned apk
 windows/build.sh          # run build.js first
@@ -39,6 +40,7 @@ windows/build.sh          # run build.js first
 - **Amounts are whole centavos.** Never use decimals for money.
 - **Every record has an `id` and a changed time `u`.** Sync keeps the newest change. Deleted records stay as `{del:1}`, or they come back from the other device.
 - **Link twins.** `android/.../Link.java` and `windows/Link.cs` must speak exactly the same way. Castra and Castra Shard use the same kind of messages too.
+- **Remembered answers.** `C.fast` makes the slow sums remember their answer until a record changes. After changing `S` by hand, call `C.touch(S)`. Copy a list from `C.months`, `C.ranked` or `C.cats` before sorting or adding to it.
 - **Castra has a copy of `core.js`**, as `app/trackmemanny.js`. If the money logic changes, say that the copy needs updating.
 - **Nothing leaves the devices.** No accounts, tracking or outside addresses.
 

@@ -93,6 +93,12 @@ public class MainActivity extends Activity {
             }
             case "saveDoc": saveId = id; saveText = a[2]; saveKind = a[3]; { final Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(a[1]).putExtra(Intent.EXTRA_TITLE, a[0]); runOnUiThread(new Runnable() { @Override public void run() { try { startActivityForResult(i, SAVE); } catch (ActivityNotFoundException e) { saveId = null; reply(id, false, "bad"); } } }); } return null;
             case "autoBackup": { String u = prefs.getString("backup", ""); if (u.isEmpty()) return "none"; writeTo(Uri.parse(u), a[0]); return "ok"; }
+            /** HEIC photos: Android opens them, the web view can't. */
+            case "jpeg": {
+                byte[] b = android.util.Base64.decode(a[0], android.util.Base64.DEFAULT); a[0] = null; android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options(); o.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o); o.inJustDecodeBounds = false; o.inSampleSize = 1; while (Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 4000) o.inSampleSize *= 2;
+                android.graphics.Bitmap m = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o); if (m == null) throw new IOException("photo"); ByteArrayOutputStream t = new ByteArrayOutputStream(); m.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, t); m.recycle(); return android.util.Base64.encodeToString(t.toByteArray(), android.util.Base64.NO_WRAP);
+            }
             case "exit": runOnUiThread(new Runnable() { @Override public void run() { moveTaskToBack(true); } }); return "ok";
             case "look": prefs.edit().putString("look", a[0]).apply(); { final boolean d = a[1].equals("1"); runOnUiThread(new Runnable() { @Override public void run() { if (web != null) paint(d); } }); } return "ok";
             case "ready": return "ok";

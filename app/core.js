@@ -49,7 +49,17 @@ C.starter = () => [
 ];
 
 /* ---------- store: a plain {id: record} object ---------- */
-C.list = (s, k) => Object.values(s).filter(r => r.k === k && !r.del);
+/* Slow answers are remembered until a record changes. Only for a store that asked with C.fast, and every change to it has to go
+   through C.merge or be followed by C.touch. */
+const MEMO = new WeakMap();
+C.fast = s => { MEMO.set(s, new Map()); return s; };
+C.touch = s => { if (MEMO.has(s)) MEMO.set(s, new Map()); };
+const memo = (name, fn) => (s, ...a) => { const m = MEMO.get(s); if (!m) return fn(s, ...a); const k = name + '|' + a.join('|'); if (!m.has(k)) m.set(k, fn(s, ...a)); return m.get(k); };
+const listed = memo('list', (s, k) => Object.values(s).filter(r => r.k === k && !r.del));
+C.list = (s, k) => listed(s, k).slice();
+/* A time for a change, always later than any seen before. The small random step keeps two devices from landing on the same time
+   when one of their clocks is ahead, because then neither would send its change to the other. */
+C.stamp = (clock, now) => Math.max(now, clock + 1 + Math.floor(Math.random() * 1000));
 C.newer = (a, b) => !b || a.u > b.u || (a.u === b.u && JSON.stringify(a) > JSON.stringify(b));
 C.valid = r => r && typeof r === 'object' && typeof r.id === 'string' && /^[\w-]{1,64}$/.test(r.id) && typeof r.u === 'number' && isFinite(r.u) && r.u < 4e12 &&
   (r.del === 1 || (['tx', 'wallet', 'budget', 'bill', 'debt', 'pay', 'goal', 'save', 'photo', 'set', 'cat', 'pot', 'rel'].includes(r.k) &&
@@ -61,9 +71,13 @@ C.valid = r => r && typeof r === 'object' && typeof r.id === 'string' && /^[\w-]
    (r.rate === undefined || (typeof r.rate === 'number' && r.rate >= 0 && r.rate <= 100)) &&
    (r.tags === undefined || (Array.isArray(r.tags) && r.tags.every(t => typeof t === 'string'))) &&
    (r.f === undefined || (r.f && typeof r.f === 'object' && Object.values(r.f).every(t => typeof t === 'string')))));
-C.merge = (s, recs) => { let n = 0; for (const r of recs) if (C.valid(r) && C.newer(r, s[r.id])) { s[r.id] = r; n++; } return n; };
+/* Stricter, for files coming in: real dates, amounts that make sense, and kinds the app knows. */
+const realDay = d => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d); return !!m && +m[1] >= 1900 && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= new Date(+m[1], +m[2], 0).getDate(); };
+C.sane = r => C.valid(r) && (r.del === 1 || (['date', 'from', 'to', 'next'].every(f => !r[f] || realDay(r[f])) && ['amt', 'target', 'cush', 'fee', 'start', 'each'].every(f => r[f] === undefined || (Math.abs(r[f]) <= 1e13 && (r[f] >= 0 || r.t === 'adj'))) &&
+  (r.k !== 'tx' || ['out', 'in', 'move', 'adj'].includes(r.t)) && (!['debt', 'pay', 'save', 'budget', 'rel'].includes(r.k) || r.amt !== undefined) && (!['debt', 'save'].includes(r.k) || !!r.date) && (r.k !== 'budget' || (!!r.from && !!r.to)) && ['w', 'w2', 'debt', 'goal', 'pot', 'photo', 'bill', 'every', 'dir'].every(f => r[f] === undefined || typeof r[f] === 'string')));
+C.merge = (s, recs) => { let n = 0; for (const r of recs) if (C.valid(r) && C.newer(r, s[r.id])) { s[r.id] = r; n++; } if (n) C.touch(s); return n; };
 C.index = s => { const o = {}; for (const id in s) o[id] = s[id].u; return o; };
-/* What each side is missing. Equal times are sent both ways so ties settle the same everywhere. */
+/* What each side is missing. */
 C.answer = (s, msg) => {
   if (msg.t === 'index') {
     const send = [], need = [];
@@ -395,49 +409,75 @@ const cutWord = (t, m) => t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].len
 const who = r => { const p = r.replace(/^(to|kay|from|si|me|ko)\s/i, '').split(' '); const n = p.shift() || ''; return { who: n ? n[0].toUpperCase() + n.slice(1) : '', note: p.join(' ').replace(/^(for|sa)\s/i, '') }; };
 
 /* ---------- spreadsheet in and out ---------- */
-C.csvRows = t => {
-  const rows = []; let row = [], cell = '', q = false; t = t.replace(/^\uFEFF/, '');
+/* Text from a file, whatever saved it: Excel uses older formats that turn ñ and ₱ into junk when read the usual way. */
+C.decode = b => {
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b); if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
+};
+C.csvRows = (t, sep) => {
+  sep = sep || ','; const rows = []; let row = [], cell = '', q = false; t = t.replace(/^\uFEFF/, '');
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
     if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
-    else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '"' && !cell.trim()) { q = true; cell = ''; } else if (c === sep) { row.push(cell); cell = ''; }
     else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
     else cell += c;
   }
   if (cell || row.length) { row.push(cell); rows.push(row); } return rows;
 };
 C.hash = t => { let a = 0x811c9dc5, b = 0x1234567; for (const ch of t) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul(b ^ c, 2246822519) >>> 0; } return a.toString(36) + b.toString(36); };
-const anyDate = v => {
-  v = (v || '').trim(); let m;
-  const mk = (y, mo, d) => mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(y, mo, 0).getDate() ? y + '-' + pad(mo) + '-' + pad(d) : null;
-  if ((m = v.match(/^(\d{4})-(\d\d?)-(\d\d?)/))) return mk(+m[1], +m[2], +m[3]);
-  if ((m = v.match(/^(\d\d?)[ -]([a-z]{3})[a-z]*[ -,]+(\d{4})$/i))) return mk(+m[3], MON.indexOf(m[2].toLowerCase()) + 1, +m[1]);
-  if ((m = v.match(/^([a-z]{3})[a-z]* (\d\d?),? (\d{4})$/i))) return mk(+m[3], MON.indexOf(m[1].toLowerCase()) + 1, +m[2]);
-  if ((m = v.match(/^(\d\d?)\/(\d\d?)\/(\d{4})$/))) return mk(+m[3], +m[1], +m[2]);
+/* flip: this file writes the day before the month. */
+const anyDate = (v, flip) => {
+  v = (v || '').trim().replace(/^[a-z]{3,9}\.?,\s*/i, '').replace(/[ T,]+\d{1,2}:\d{2}(:\d{2})?(\.\d+)?\s*([ap]\.?m\.?)?\s*(z|[+-]\d\d:?\d\d)?$/i, ''); let m;
+  const mk = (y, mo, d) => { if (y < 100) y += 2000; return y >= 1900 && mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(y, mo, 0).getDate() ? y + '-' + pad(mo) + '-' + pad(d) : null; }, mon = t => MON.indexOf(t.slice(0, 3).toLowerCase()) + 1;
+  if ((m = v.match(/^(\d{4})[-\/.](\d\d?)[-\/.](\d\d?)$/))) return mk(+m[1], +m[2], +m[3]);
+  if ((m = v.match(/^(\d\d?)[ -]([a-z]{3,9})\.?[ ,-]+(\d{4}|\d\d)$/i))) return mk(+m[3], mon(m[2]), +m[1]);
+  if ((m = v.match(/^([a-z]{3,9})\.?[ -](\d\d?),?[ -](\d{4}|\d\d)$/i))) return mk(+m[3], mon(m[1]), +m[2]);
+  if ((m = v.match(/^(\d\d?)[-\/.](\d\d?)[-\/.](\d{4}|\d\d)$/))) return flip ? mk(+m[3], +m[2], +m[1]) : mk(+m[3], +m[1], +m[2]);
   return null;
 };
-const walletKey = n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-/* Reads the Daily Expenses or Income tab. The same row always gets the same id, so importing twice adds nothing. */
+/* 25/12/2026 can only be day first, 12/25/2026 only month first. One of those settles the whole file. */
+const dayFirst = list => { let d = 0, m = 0; for (const v of list) { const q = /^\s*(\d\d?)[-\/.](\d\d?)[-\/.](\d{4}|\d\d)\b/.exec(v || ''); if (!q) continue; if (+q[1] > 12 && +q[2] <= 12) d++; if (+q[2] > 12 && +q[1] <= 12) m++; } return d > m; };
+const anyAmount = (v, euro) => { v = v.replace(/^\s*(php|₱|p(?=\s*[\d.]))\s*|\s*(php|pesos?)\s*$/gi, ''); if (euro) v = v.replace(/\./g, '').replace(',', '.'); const n = /^[\s₱]*-?[\d,\s₱]*\.?\d*\s*$/.test(v) ? C.toCents(v || 'x') : NaN; return Math.abs(n) <= 1e13 ? n : NaN; };
+const walletKey = n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, ''), sameWallet = n => walletKey(n) || (n || '').trim().toLowerCase();
+const KIND = { expense: 'out', income: 'in', transfer: 'move', 'balance fix': 'adj' };
+/* Reads the Daily Expenses or Income tab, or the app's own CSV. The same row always gets the same id, so importing twice adds nothing. */
 C.fromCsv = (text, s, now) => {
-  const rows = C.csvRows(text), hi = rows.findIndex(r => r.some(c => /^\s*date\s*$/i.test(c)) && r.some(c => /^\s*amount/i.test(c)));
+  if (/^PK\u0003\u0004/.test(text)) return { error: 'That\'s an Excel file. Open it in Excel or Google Sheets, save the tab as CSV, then bring that in.' };
+  const isHead = r => r.some(c => /^\s*date\s*$/i.test(c)) && r.some(c => /^\s*amount/i.test(c)); let rows, hi = -1, sep;
+  for (sep of [',', ';', '\t']) { rows = C.csvRows(text, sep); hi = rows.findIndex(isHead); if (hi >= 0) break; }
   if (hi < 0) return { error: 'This file has no Date and Amount columns. Export the Daily Expenses or Income tab as CSV.' };
   const head = rows[hi].map(c => c.trim().toLowerCase()), col = re => head.findIndex(h => re.test(h));
-  const at = { date: col(/^date$/), amt: col(/^amount/), cat: col(/^category/), sub: col(/^expense name/), ty: col(/^type/), acc: col(/^account/), src: col(/^income source|^source/), note: col(/^notes?$/) };
-  const income = at.src >= 0 && at.cat < 0, recs = [], seen = {}, wallets = {}; let bad = 0;
-  for (const w of C.list(s, 'wallet')) wallets[walletKey(w.name)] = w.id;
-  for (const r of rows.slice(hi + 1)) {
-    const g = i => i >= 0 ? (r[i] || '').replace(/\s+/g, ' ').trim() : '', amt = C.toCents(g(at.amt) || 'x'), date = anyDate(g(at.date));
-    if (!amt) { if (g(at.date) && isNaN(amt) && g(at.amt)) bad++; continue; }
+  const at = { date: col(/^date$/), amt: col(/^amount/), cat: col(/^category/), sub: col(/^(expense name|subcategory)/), ty: col(/^(type|counts as)$/), acc: col(/^(account|paid with|wallet)$/), src: col(/^income source|^source/), note: col(/^(notes?|what it was|description|details?)$/), kind: col(/^kind$/), to: col(/^to account$/), fee: col(/^fee$/), old: col(/^from old records$/), id: col(/^id$/) };
+  const own = at.kind >= 0 && at.to >= 0, income = !own && at.src >= 0 && at.cat < 0, recs = [], seen = {}, wallets = Object.create(null), body = rows.slice(hi + 1), flip = dayFirst(body.map(r => r[at.date])), euro = sep === ';' && !body.some(r => /\.\d{1,2}\s*$/.test(r[at.amt] || '')) && body.some(r => /,\d{1,2}\s*$/.test(r[at.amt] || '')); let bad = 0, had = 0;
+  for (const w of C.list(s, 'wallet')) wallets[sameWallet(w.name)] = w.id;
+  const wallet = name => { const k = sameWallet(name); if (!k) return undefined; if (!wallets[k]) { let id = /^[a-z0-9]{1,40}$/.test(k) ? 'w_' + k : 'w_' + C.hash(k); while (s[id]) id = 'w_' + C.hash(id + k); wallets[k] = id; recs.push({ id, u: now, k: 'wallet', name: name.slice(0, 60), o: 9 }); } return wallets[k]; };
+  /* The app's own rows are matched to what's already here: by ID, or by what they say in files from before there was one. */
+  const left = {}, says = x => [x.t, x.date, x.amt, (x.note || '').replace(/\s+/g, ' ').trim().toLowerCase()].join('|'), extra = own ? head.map((h, i) => i).filter(i => rows[hi][i].trim() && !Object.values(at).includes(i)) : []; if (own) for (const x of C.list(s, 'tx')) { const k = says(x); left[k] = (left[k] || 0) + 1; }
+  for (const r of body) {
+    const g = i => i >= 0 ? (r[i] || '').replace(/\s+/g, ' ').trim() : '', raw = g(at.amt), amt = raw ? anyAmount(raw, euro) : NaN, date = anyDate(g(at.date), flip);
+    if (own) {
+      const t = KIND[g(at.kind).toLowerCase()], id = g(at.id), note = g(at.note).replace(/^'(?=[=+\-@])/, ''); if (!raw && !g(at.date)) continue; if (!t || !date || isNaN(amt) || (t !== 'adj' && !(amt > 0))) { bad++; continue; }
+      if (id && /^[\w-]{1,64}$/.test(id) ? s[id] : left[says({ t, date, amt, note })]-- > 0) { had++; continue; }
+      const key = [t, date, amt, note.toLowerCase(), walletKey(g(at.acc))].join('|'), n = seen[key] = (seen[key] || 0) + 1, x = { id: /^[\w-]{1,64}$/.test(id) ? id : 'own_' + C.hash(key + '|' + n), u: 1, c: now + recs.length, k: 'tx', t, date, amt, note, w: wallet(g(at.acc)) };
+      /* A CSV holds less than a backup or another device does, so its time is the oldest there is and theirs always wins. */
+      /* Older files don't say which rows were from before the app, so those stay out of the wallets, and balance fixes can't be used. */
+      if (at.old < 0) { if (t === 'adj') { bad++; continue; } x.hist = 1; } else if (g(at.old)) x.hist = 1;
+      if (t === 'move') { x.w2 = wallet(g(at.to)); const f = g(at.fee) ? anyAmount(g(at.fee)) : 0; if (f > 0) x.fee = f; } if (t === 'out') { x.cat = g(at.cat) || 'Miscellaneous'; x.sub = g(at.sub); if (g(at.ty)) x.ty = g(at.ty); } if (t === 'in' && g(at.sub)) x.src = g(at.sub);
+      for (const i of extra) if (g(i)) x.f = { ...x.f, [rows[hi][i].trim()]: g(i) }; recs.push(x); continue;
+    }
+    if (!amt) { if (g(at.date) && isNaN(amt) && raw) bad++; continue; }
     if (!date || !(amt > 0)) { bad++; continue; }
-    const acc = g(at.acc), wk = walletKey(acc); let w = wallets[wk];
-    if (acc && !w) { w = wallets[wk] = 'w_' + wk; recs.push({ id: w, u: now, k: 'wallet', name: acc, o: 9 }); }
-    const note = g(at.note), key = [income ? 'i' : 'o', date, amt, note.toLowerCase(), wk].join('|'), n = seen[key] = (seen[key] || 0) + 1;
+    const acc = g(at.acc), w = wallet(acc);
+    const note = g(at.note), key = [income ? 'i' : 'o', date, amt, note.toLowerCase(), walletKey(acc)].join('|'), n = seen[key] = (seen[key] || 0) + 1;
     const x = { id: 'imp_' + C.hash(key + '|' + n), u: now, k: 'tx', t: income ? 'in' : 'out', date, amt, note, hist: 1 };
     if (income) x.src = g(at.src); else { x.cat = g(at.cat) || 'Miscellaneous'; x.sub = g(at.sub); x.ty = g(at.ty) || 'Variable'; if (w) x.w = w; }
     recs.push(income ? x : C.follow(s, C.tidy(x)));
   }
-  const fresh = recs.filter(r => !s[r.id]);
-  return { recs: fresh, added: fresh.filter(r => r.k === 'tx').length, same: recs.length - fresh.length, bad, income };
+  const fresh = recs.filter(r => !s[r.id]), day = x => x.t + '|' + x.date + '|' + x.amt, logged = {}; for (const x of C.list(s, 'tx')) if (!/^(imp|own)_/.test(x.id)) logged[day(x)] = (logged[day(x)] || 0) + 1;
+  /* Possible doubles: the same day and amount was already typed into the app. */
+  const twins = own ? 0 : fresh.filter(x => x.k === 'tx' && logged[day(x)]-- > 0).length;
+  return { twins, recs: fresh, added: fresh.filter(r => r.k === 'tx').length, same: had + recs.length - fresh.length, bad, income };
 };
 /* Everything as sheets: names on top, real dates and numbers under them. The ID lets a fixed row find its way back. */
 C.sheets = (s, today) => {
@@ -471,19 +511,18 @@ C.xlsx = sheets => {
 C.toCsv = s => {
   /* A note starting with = + - @ would run as a formula in a spreadsheet, so it gets a quote in front. */
   const q = v => { v = String(v == null ? '' : v); if (/^[=+\-@\t]/.test(v) && isNaN(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const name = id => s[id] && s[id].name || '', rows = [['Date', 'Kind', 'Category', 'Expense Name', 'Type', 'Amount', 'Account', 'To account', 'Notes', ...Object.keys(C.details(s))]], keys = Object.keys(C.details(s));
+  const name = id => s[id] && s[id].name || '', rows = [['Date', 'Kind', 'Category', 'Expense Name', 'Type', 'Amount', 'Account', 'To account', 'Notes', 'Fee', 'From old records', 'ID', ...Object.keys(C.details(s))]], keys = Object.keys(C.details(s));
   for (const x of C.list(s, 'tx').sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    rows.push([x.date, { out: 'Expense', in: 'Income', move: 'Transfer', adj: 'Balance fix' }[x.t], x.cat || '', x.sub || x.src || '', x.t === 'out' ? x.ty || C.typeOf(x.cat, x.sub, s) : '', (x.amt / 100).toFixed(2), name(x.w), name(x.w2), x.note || '', ...keys.map(k => (x.f || {})[k] || '')]);
+    rows.push([x.date, { out: 'Expense', in: 'Income', move: 'Transfer', adj: 'Balance fix' }[x.t], x.cat || '', x.sub || x.src || '', x.t === 'out' ? x.ty || C.typeOf(x.cat, x.sub, s) : '', (x.amt / 100).toFixed(2), name(x.w), name(x.w2), x.note || '', x.fee ? (x.fee / 100).toFixed(2) : '', x.hist ? 'Yes' : '', x.id, ...keys.map(k => (x.f || {})[k] || '')]);
   return '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
 };
 
 /* ---------- backup ---------- */
 C.backup = (s, today) => JSON.stringify({ app: 'trackmemanny', kind: 'backup', version: 1, made: today, recs: Object.values(s) });
 /* Restoring only fills in what's missing or older, so an old backup can't undo newer work. */
-C.restore = (text, s) => { let j; try { j = JSON.parse(text); } catch (e) { return { error: 'This isn\'t a TrackMeManny backup.' }; } if (!j || j.app !== 'trackmemanny' || !Array.isArray(j.recs)) return { error: 'This isn\'t a TrackMeManny backup.' }; const ok = j.recs.filter(C.valid), use = ok.filter(r => C.newer(r, s[r.id])); return { made: j.made, recs: use, n: use.filter(r => r.k === 'tx' && !r.del).length, bad: j.recs.length - ok.length }; };
+C.restore = (text, s) => { let j; try { j = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { return { error: 'This isn\'t a TrackMeManny backup.' }; } if (!j || j.app !== 'trackmemanny' || !Array.isArray(j.recs)) return { error: 'This isn\'t a TrackMeManny backup.' }; const ok = j.recs.filter(C.sane), use = ok.filter(r => C.newer(r, s[r.id])); return { made: realDay(j.made) ? j.made : '', recs: use, n: use.filter(r => r.k === 'tx' && !r.del).length, bad: j.recs.length - ok.length }; };
 
 /* ---------- a small read-only summary for Castra ---------- */
-/* A small read-only summary another app could show. Nothing sends it anywhere yet: see docs in README. */
 C.hubFeed = (s, today, now) => {
   const f = C.safe(s, today), d = C.debts(s).filter(x => x.left > 0), sum = k => d.filter(x => x.dir === k).reduce((n, x) => n + x.left, 0);
   return { app: 'trackmemanny', version: 1, made: new Date(now).toISOString(), currency: 'PHP',
@@ -491,5 +530,6 @@ C.hubFeed = (s, today, now) => {
     bills: C.bills(s).filter(b => b.next <= C.addDays(today, 30)).map(b => ({ id: b.id, title: b.name, due: b.next, amount: b.amt ? b.amt / 100 : null })),
     owedToMe: sum('owed') / 100, iOwe: sum('owe') / 100 };
 };
+for (const n of ['wallets', 'paidBack', 'covered', 'debts', 'goals', 'pots', 'cats', 'details', 'notePicks', 'ranked', 'safe', 'recap', 'months', 'year', 'billMonth', 'missing', 'spentMine', 'lastCount', 'budgetNow']) C[n] = memo(n, C[n]);
 root.Core = C; if (typeof module !== 'undefined') module.exports = C;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

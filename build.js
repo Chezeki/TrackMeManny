@@ -1,3 +1,4 @@
+/* Stop early on a slip in the code, before anything is packed. */ for (const f of ['core', 'host', 'read', 'ui']) require('child_process').execFileSync(process.execPath, ['--check', __dirname + '/app/' + f + '.js'], { stdio: 'inherit' });
 const fs = require('fs'), R = f => fs.readFileSync(__dirname + '/' + f, 'utf8'), b64 = f => 'data:image/svg+xml;base64,' + fs.readFileSync(__dirname + '/brand/' + f).toString('base64'), font = fs.readFileSync(__dirname + '/brand/SaanText.woff2').toString('base64');
 fs.mkdirSync(__dirname + '/out', { recursive: true });
 fs.writeFileSync(__dirname + '/out/index.html', `<!DOCTYPE html>
