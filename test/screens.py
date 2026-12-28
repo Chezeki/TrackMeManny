@@ -8,8 +8,9 @@ def t(name, good, info=''):
     if good: ok += 1
     else: bad += 1; print('FAIL', name, '|', str(info)[:300])
 HOST = """(()=>{const F=window.F=Object.assign({data:'',prev:'',meta:'',backup:null,photos:{},log:[],kept:[],bad:{}},%s),J=JSON.stringify;
+const mix=(t,ids)=>t.slice(0,-1)+',"photos":{'+JSON.parse(ids).filter(i=>F.photos[i]&&F.photos[i]!=='torn').map(i=>J(i)+':'+J(F.photos[i])).join(',')+'}}';
 const ops={load:()=>{if(F.bad.load>0){F.bad.load--;throw 'locked'}return F.data},loadPrev:()=>{if(F.bad.prev)throw 'locked';return F.prev},save:a=>{if(F.bad.save)throw 'full';F.prev=F.data;F.data=a[0];return 'ok'},metaGet:()=>F.meta,metaSet:a=>{F.meta=a[0];return 'ok'},seed:()=>'',
-photoList:()=>J(Object.keys(F.photos)),photoGet:a=>{if(F.photos[a[0]]==='torn')throw 'torn';return F.photos[a[0]]||''},photoPut:a=>{if(F.bad.photo)throw 'full';F.photos[a[0]]=a[1];return 'ok'},autoBackup:a=>{if(F.backup===null)return 'none';F.backup=a[0];return 'ok'},saveDoc:a=>{F.doc=a;if(a[3]==='backup')F.backup=a[2];return 'ok'},
+photoList:()=>J(Object.keys(F.photos)),photoGet:a=>{if(F.photos[a[0]]==='torn')throw 'torn';return F.photos[a[0]]||''},photoPut:a=>{if(F.bad.photo)throw 'full';F.photos[a[0]]=a[1];return 'ok'},autoBackup:a=>{if(F.backup===null)return 'none';F.backup=mix(a[0],a[1]);return 'ok'},saveDoc:a=>{F.doc=a;if(a[3]==='backup')F.backup=a[2]=mix(a[2],a[4]);return 'ok'},
 find:()=>J(F.peers||[]),send:a=>{if(!F.other)throw 'no answer';return F.other(a[3])},recent:()=>'[]',address:()=>'192.168.1.5',keepBroken:()=>{if(F.bad.keep)throw 'locked';F.kept.push(F.data,F.prev);return 'ok'}};
 const call=(id,n,a)=>{F.log.push(n);setTimeout(()=>{let r,k=true;try{r=ops[n]?ops[n](a):'ok'}catch(e){k=false;r=String(e)}hostReply(id,k,r)},1)};
 if(%s)Object.defineProperty(window,'chrome',{value:{webview:{postMessage:m=>{const o=JSON.parse(m);call(o.id,o.name,o.args)}}}});else window.TMM={call:(i,n,a)=>call(i,n,JSON.parse(a))};})();"""

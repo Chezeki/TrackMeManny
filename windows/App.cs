@@ -95,7 +95,7 @@ class Window : Form {
             case "serve": if (server != null) server.Dispose(); server = new Link(a[0]); server.Serve(Ask); return "ok";
             case "answer": { TaskAnswer t; if (asks.TryGetValue(a[0], out t)) { t.Text = a[1]; t.Done.Set(); } return "ok"; }
             case "address": return string.Join(" or ", Link.Addresses().Select(x => x[0]).Take(2));
-            case "autoBackup": { string f = store.Read("backup"); if (f == "") return "none"; Store.Replace(f, a[0]); return "ok"; }
+            case "autoBackup": { string f = store.Read("backup"); if (f == "") return "none"; store.Backup(f, a[0], Json().Deserialize<string[]>(a[1])); return "ok"; }
             case "look": store.Write("look", a[0] + "|" + a[1]); BeginInvoke((Action)(() => Tint(a[1] == "1"))); return "ok";
             case "recent": return Json().Serialize(Pics.Latest(Pics.Folders(), 11)); case "recentGet": return Pics.Get(a[0]);
             case "ready": case "exit": case "remind": return "ok"; default: throw new Exception("unknown " + name);
@@ -106,7 +106,7 @@ class Window : Form {
     void SaveDoc(string id, string[] a) {
         using (var d = new SaveFileDialog { FileName = a[0], Filter = a[3] == "xlsx" ? "Excel file|*.xlsx" : a[1] == "text/csv" ? "CSV file|*.csv" : "TrackMeManny backup|*.json", OverwritePrompt = true }) {
             if (d.ShowDialog(this) != DialogResult.OK) { Reply(id, true, "cancel"); return; } string f = d.FileName;
-            files.Add(() => { try { if (a[3] == "xlsx") File.WriteAllBytes(f, Convert.FromBase64String(a[2])); else File.WriteAllText(f, a[2], new UTF8Encoding(false)); if (a[3] == "backup") store.Write("backup", f); Reply(id, true, "ok"); } catch { Reply(id, false, "bad"); } });
+            files.Add(() => { try { if (a[3] == "xlsx") File.WriteAllBytes(f, Convert.FromBase64String(a[2])); else if (a[3] == "backup") { store.Backup(f, a[2], Json().Deserialize<string[]>(a[4])); store.Write("backup", f); } else File.WriteAllText(f, a[2], new UTF8Encoding(false)); Reply(id, true, "ok"); } catch { Reply(id, false, "bad"); } });
         }
     }
 }

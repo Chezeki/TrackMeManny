@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     /* One thread for files keeps saves in order. Network work has its own. */
     final ExecutorService files = Executors.newSingleThreadExecutor(), net = Executors.newCachedThreadPool();
     WebView web; File dir, photos; SharedPreferences prefs;
-    ValueCallback<Uri[]> picking; Uri camera; String saveId, saveText, saveKind;
+    ValueCallback<Uri[]> picking; Uri camera; String saveId, saveText, saveKind, savePhotos;
     boolean unlocking; long left;
 
     @Override protected void onCreate(Bundle b) {
@@ -93,8 +93,8 @@ public class MainActivity extends Activity {
                 Uri u = new Uri.Builder().scheme("content").authority(getPackageName() + ".files").appendPath(f.getName()).build(); final Intent i = new Intent(Intent.ACTION_SEND).setType(a[1]).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); i.setClipData(android.content.ClipData.newRawUri("", u));
                 runOnUiThread(new Runnable() { @Override public void run() { try { startActivity(Intent.createChooser(i, "Share your records")); reply(id, true, "ok"); } catch (RuntimeException e) { reply(id, false, "bad"); } } }); return null;
             }
-            case "saveDoc": saveId = id; saveText = a[2]; saveKind = a[3]; { final Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(a[1]).putExtra(Intent.EXTRA_TITLE, a[0]); runOnUiThread(new Runnable() { @Override public void run() { try { startActivityForResult(i, SAVE); } catch (ActivityNotFoundException e) { saveId = null; reply(id, false, "bad"); } } }); } return null;
-            case "autoBackup": { String u = prefs.getString("backup", ""); if (u.isEmpty()) return "none"; writeTo(Uri.parse(u), a[0]); return "ok"; }
+            case "saveDoc": saveId = id; saveText = a[2]; saveKind = a[3]; savePhotos = a.length > 4 ? a[4] : "[]"; { final Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(a[1]).putExtra(Intent.EXTRA_TITLE, a[0]); runOnUiThread(new Runnable() { @Override public void run() { try { startActivityForResult(i, SAVE); } catch (ActivityNotFoundException e) { saveId = null; reply(id, false, "bad"); } } }); } return null;
+            case "autoBackup": { String u = prefs.getString("backup", ""); if (u.isEmpty()) return "none"; writeBackup(Uri.parse(u), a[0], a[1]); return "ok"; }
             /** HEIC photos: Android opens them, the web view can't. */
             case "jpeg": {
                 byte[] b = android.util.Base64.decode(a[0], android.util.Base64.DEFAULT); a[0] = null; android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options(); o.inJustDecodeBounds = true;
@@ -120,7 +120,14 @@ public class MainActivity extends Activity {
         for (String name : new String[]{"data.json", "data.prev.json"}) { File f = new File(dir, name); if (f.exists()) for (int i = 1; i < 100; i++) { File to = new File(dir, name + ".damaged" + i); if (to.exists()) continue; try (InputStream in = new FileInputStream(f); OutputStream o = new FileOutputStream(to)) { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); } break; } }
     }
     byte[] bytes(String t, String kind) throws IOException { return "xlsx".equals(kind) ? android.util.Base64.decode(t, android.util.Base64.DEFAULT) : t.getBytes("UTF-8"); }
-    void writeTo(Uri u, String t) throws IOException { writeTo(u, t.getBytes("UTF-8")); }
+    /** The records, then each receipt photo by itself, so a big backup never has to fit in memory. A photo that can't be read is left out. */
+    void writeBackup(Uri u, String t, String ids) throws IOException, JSONException {
+        try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
+            if (o == null) throw new IOException("closed"); Writer w = new OutputStreamWriter(new BufferedOutputStream(o, 65536), "UTF-8"); w.write(t, 0, t.length() - 1); w.write(",\"photos\":{"); JSONArray l = new JSONArray(ids); boolean first = true;
+            for (int i = 0; i < l.length(); i++) { String id = l.getString(i), p; try { p = read(photo(id)); } catch (IOException e) { continue; } if (!p.startsWith("data:image/") || p.indexOf('"') >= 0 || p.indexOf('\\') >= 0) continue; if (!first) w.write(','); first = false; w.write('"' + id + "\":\""); w.write(p); w.write('"'); }
+            w.write("}}"); w.flush();
+        }
+    }
     void writeTo(Uri u, byte[] t) throws IOException { try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new IOException("closed"); o.write(t); } }
 
     boolean pick(ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams p) {
@@ -146,11 +153,11 @@ public class MainActivity extends Activity {
             Uri u = data == null ? null : data.getData(); if (u != null) dropCamera(); else if (result == RESULT_OK && shot()) u = camera; else dropCamera();
             picking.onReceiveValue(u == null ? null : new Uri[]{u}); picking = null;
         } else if (what == SAVE && saveId != null) {
-            final String id = saveId, t = saveText; final String kind = saveKind; final boolean keep = "backup".equals(kind); saveId = saveText = null;
+            final String id = saveId, t = saveText; final String kind = saveKind, with = savePhotos; final boolean keep = "backup".equals(kind); saveId = saveText = null;
             if (result != RESULT_OK || data == null || data.getData() == null) { reply(id, true, "cancel"); return; }
             final Uri u = data.getData();
             files.execute(new Runnable() { @Override public void run() { try {
-                writeTo(u, bytes(t, kind));
+                if (keep) writeBackup(u, t, with); else writeTo(u, bytes(t, kind));
                 if (keep) { String v = ""; try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); v = u.toString(); } catch (RuntimeException e) { /* this place doesn't allow automatic backups */ } prefs.edit().putString("backup", v).apply(); }
                 reply(id, true, "ok"); } catch (Throwable e) { reply(id, false, "bad"); } } });
         } else if (result == RESULT_OK && (what == SAVE || what == PICK)) {

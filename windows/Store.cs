@@ -22,7 +22,18 @@ class Store {
     /// Small settings: the copy from the save before is better than nothing.
     public string ReadOr(string name) { try { string t = Read(name); if (t != "") return t; } catch (Exception) { } return Read(name + ".prev"); }
     /// A backup is written beside the old one first, so a crash halfway can't ruin it.
-    public static void Replace(string f, string text) { string n = f + ".new"; File.WriteAllText(n, text, new UTF8Encoding(false)); if (File.Exists(f)) File.Replace(n, f, null, true); else File.Move(n, f); }
+    /// Photos go in one at a time, so a big backup never has to fit in memory. One that can't be read is left out.
+    public void Backup(string f, string text, string[] ids) {
+        string n = f + ".new";
+        try {
+            using (var w = new StreamWriter(n, false, new UTF8Encoding(false))) {
+                w.Write(text.Substring(0, text.Length - 1)); w.Write(",\"photos\":{"); bool first = true;
+                foreach (string id in ids) { string p; try { p = Read(Photo(id)); } catch (Exception) { continue; } if (!p.StartsWith("data:image/", StringComparison.Ordinal) || p.IndexOf('"') >= 0 || p.IndexOf('\\') >= 0) continue; if (!first) w.Write(','); first = false; w.Write("\"" + id + "\":\"" + p + "\""); }
+                w.Write("}}");
+            }
+            if (File.Exists(f)) File.Replace(n, f, null, true); else File.Move(n, f);
+        } catch { try { File.Delete(n); } catch (Exception) { } throw; }
+    }
     public static string Photo(string id) { if (!Regex.IsMatch(id, "^p_[A-Za-z0-9]{1,40}$")) throw new Exception("name"); return Path.Combine("photos", id); }
     public string[] Photos() { return Array.FindAll(Array.ConvertAll(Directory.GetFiles(P("photos")), Path.GetFileName), f => f.IndexOf('.') < 0); }
 }
