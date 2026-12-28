@@ -1,5 +1,16 @@
 # Changes
 
+## 1.5.3
+- If your saved file gets damaged, the app keeps a copy of it, pauses the automatic backup and tells you to restore. Before, it could open empty and then replace your good backup with an empty one.
+- A saved file that's only busy for a moment, like during a virus scan, no longer makes the app open empty.
+- Backups work with hundreds of receipt photos. One photo that can't be read, or a full phone, no longer stops a whole backup or restore.
+- Your phone and your PC each do their own daily backup.
+- A bill marked Paid on both devices before they sync now counts once.
+- A sync no longer undoes changes from your other device while you have that record open, or clears an expense you're halfway through typing.
+- Home moves to the new day right after midnight.
+- Quick add understands more: 150lunch, 180php coffee, lunch 150!, grab 250 12/25 and sweldo 25000. Phone and order numbers aren't taken as the amount.
+- Restore tells you when records stay deleted because you deleted them after that backup.
+
 ## 1.5.2
 - Much faster with a lot of records. With 15,000 of them, Home opens about 10 times quicker.
 - Bringing the app's own CSV back in works properly. Before, it counted money in as spending and added everything twice.
