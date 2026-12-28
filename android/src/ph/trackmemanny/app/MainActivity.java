@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
             case "photoList": { JSONArray j = new JSONArray(); String[] l = photos.list(); if (l != null) for (String f : l) if (!f.endsWith(".tmp")) j.put(f); return j.toString(); }
             case "photoGet": return read(photo(a[0]));
             case "photoPut": put(photo(a[0]), a[1]); return "ok";
+            case "photoDrop": photo(a[0]).delete(); return "ok";
             case "send": return new Link(a[2]).send(a[0], Integer.parseInt(a[1]), a[3]);
             case "find": { JSONArray j = new JSONArray(); for (Link.Peer p : new Link(a[0]).find()) j.put(new JSONObject().put("host", p.host).put("port", p.port).put("name", p.name)); return j.toString(); }
             case "remind": Remind.set(this, a[0]); if (new JSONArray(a[0]).length() > 0) askNotify(); return "ok";

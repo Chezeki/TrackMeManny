@@ -17,6 +17,7 @@ Needs Node, `mono-devel` and Ubuntu's packages: `aapt apksigner dalvik-exchange 
 node test/core.test.js    # the money logic, in seconds
 node test/files.test.js   # messy sheets, odd backups, and files piled onto each other
 node test/break.test.js   # bugs found by trying to break it: typing, bills on two devices
+node test/trash.test.js   # recently deleted: bringing back, cleaning, wrong clocks, and a sync with 1.5.3 (needs its tag)
 node build.js             # out/index.html is the clickable draft, out/app.html is the real app
 python3 test/screens.py   # run build.js first. A pretend phone and PC whose files, clock and other device go wrong (needs playwright)
 android/build.sh          # run build.js first. Makes an unsigned apk
@@ -41,6 +42,7 @@ windows/build.sh          # run build.js first
 - **Records survive every update.** Keep the package name `ph.trackmemanny.app`, the signing key and `%APPDATA%\TrackMeManny`. When the shape of a record changes, old records must still open. Test with old data.
 - **Amounts are whole centavos.** Never use decimals for money.
 - **Every record has an `id` and a changed time `u`.** Sync keeps the newest change. Deleted records stay as `{del:1}`, or they come back from the other device.
+- **Deleted contents live only under `was`** in the marker, for 30 days, so nothing that adds up or exports can count them. Cleaning blanks them with `u` + 1 exactly, so two devices agree and a record brought back wins. Delete through `put` or `C.binned`, and look for photos with `C.photos`, never only in live records.
 - **Link twins.** `android/.../Link.java` and `windows/Link.cs` must speak exactly the same way. Castra and Castra Shard use the same kind of messages too.
 - **Remembered answers.** `C.fast` makes the slow sums remember their answer until a record changes. After changing `S` by hand, call `C.touch(S)`. Copy a list from `C.months`, `C.ranked` or `C.cats` before sorting or adding to it.
 - **Castra has a copy of `core.js`**, as `app/trackmemanny.js`. If the money logic changes, say that the copy needs updating.

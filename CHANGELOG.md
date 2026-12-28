@@ -1,5 +1,12 @@
 # Changes
 
+## Next
+- Recently deleted, under Everything: what you delete stays there for 30 days, and Bring back returns it the way it was. After that it's cleared by itself, or right away with Empty now.
+- It asks first when you already have one that looks the same, and says so when a savings goal takes its money out of your wallets again.
+- A pot comes back with its records. A bill that logs itself continues from its next date and doesn't log what it missed.
+- Receipt photos that nothing uses anymore are cleared too, after two more weeks.
+- Things deleted on a device that still has an older version of the app can't be brought back.
+
 ## 1.5.3
 - If your saved file gets damaged, the app keeps a copy of it, pauses the automatic backup and tells you to restore. Before, it could open empty and then replace your good backup with an empty one.
 - A saved file that's only busy for a moment, like during a virus scan, no longer makes the app open empty.

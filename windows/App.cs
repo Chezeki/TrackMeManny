@@ -89,7 +89,7 @@ class Window : Form {
             case "load": return store.Read("data"); case "loadPrev": return store.Read("data.prev"); case "save": store.Write("data", a[0]); return "ok"; case "keepBroken": store.KeepBroken(); return "ok";
             case "seed": { var b = Program.Inside("seed.json"); return b == null ? "" : Encoding.UTF8.GetString(b); }
             case "metaGet": return store.ReadOr("meta"); case "metaSet": store.Write("meta", a[0]); return "ok";
-            case "photoList": return Json().Serialize(store.Photos()); case "photoGet": return store.Read(Store.Photo(a[0])); case "photoPut": store.Write(Store.Photo(a[0]), a[1]); return "ok";
+            case "photoList": return Json().Serialize(store.Photos()); case "photoGet": return store.Read(Store.Photo(a[0])); case "photoPut": store.Write(Store.Photo(a[0]), a[1]); return "ok"; case "photoDrop": store.DropPhoto(a[0]); return "ok";
             case "send": using (var l = new Link(a[2])) return l.Send(a[0], int.Parse(a[1]), a[3]);
             case "find": using (var l = new Link(a[0])) return Json().Serialize(l.Find().Select(p => new Dictionary<string, object> { { "host", p.host }, { "port", p.port }, { "name", p.name } }));
             case "serve": if (server != null) server.Dispose(); server = new Link(a[0]); server.Serve(Ask); return "ok";

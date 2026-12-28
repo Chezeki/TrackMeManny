@@ -1,5 +1,6 @@
 /* Money logic shared by every device. No screens and no device calls in here, so it can be tested alone.
-   All amounts are whole centavos. Every record is {id, u: time changed, k: kind, ...}. Deleted records stay as {del:1}. */
+   All amounts are whole centavos. Every record is {id, u: time changed, k: kind, ...}. Deleted records stay as {del:1},
+   with what was in them kept inside for 30 days. */
 (function (root) {
 'use strict';
 const C = {};
@@ -87,6 +88,62 @@ C.answer = (s, msg) => {
   }
   if (msg.t === 'put') return { t: 'ok', n: C.merge(s, msg.recs || []) };
   return { t: 'huh' };
+};
+
+/* ---------- recently deleted ---------- */
+/* A deleted record keeps what was in it inside its marker for 30 days: {id, u, del: 1, at: when, was: {...the record}}. Everything sits
+   under "was", so nothing that adds up, searches or exports records can count it by accident. Cleaning takes the contents out
+   and leaves the marker, so a device that was away can't bring the record back to life. */
+C.KEEP = 30;
+const DAY = 864e5, BIN = ['tx', 'wallet', 'budget', 'bill', 'debt', 'pay', 'goal', 'save', 'pot', 'rel'];
+/* The marker for a record that's being deleted. Deleting what's already in here changes nothing in it. */
+C.binned = (r, u, links) => {
+  const m = { id: r.id, u, del: 1 }; if (r.del) return { ...r, u }; if (!BIN.includes(r.k)) return m;
+  const { id, u: x, ...was } = r; return { ...m, at: u, was, ...(links && links.length ? { links } : {}) };
+};
+/* What can still be brought back, newest first. Contents that make no sense, like from a damaged file, are left out. */
+C.trash = s => {
+  const out = []; for (const id in s) { const m = s[id]; if (!m.del || !m.was || typeof m.was !== 'object' || m.was.del || !BIN.includes(m.was.k)) continue; const rec = { ...m.was, id: m.id, u: m.u }; if (C.sane(rec)) out.push({ id: m.id, at: Number.isFinite(m.at) ? m.at : m.u, rec }); }
+  return out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+};
+/* Takes the contents out. The time goes up by exactly one, so two devices that each do this end up with the very same marker, and
+   anything done to the record since, like bringing it back on the other device, is later and wins. */
+C.emptied = (s, ids) => ids.filter(id => s[id] && s[id].del && s[id].was).map(id => ({ id, u: s[id].u + 1, del: 1, ...(s[id].undo ? { undo: 1 } : {}) }));
+/* Which contents and which photos have been here long enough. A clock can be wrong, so its word alone isn't enough: the app also
+   counts the days it has seen go by, at most 10 for one jump and none for a step back. "seen" is that count, kept on this device only.
+   Photos no record uses anymore wait two more weeks, because a sync or a restore may still ask for them. */
+C.clean = (s, now, today, seen, files, used) => {
+  const was = seen && typeof seen === 'object' ? seen : {}, gap = was.day ? C.diff(was.day, today) : 0, days = (was.days || 0) + Math.min(10, Math.max(0, gap)), q = { day: today, days, bin: {}, pic: {} }, due = [], drop = [];
+  const age = (old, key) => { const from = old && Number.isFinite(old[key]) ? Math.min(old[key], days) : days; return [from, days - from]; };
+  for (const id in s) { const m = s[id]; if (!m.del || !m.was) continue; const at = Number.isFinite(m.at) ? m.at : m.u, key = id + '|' + at, [from, n] = age(was.bin, key);
+    /* A time that hasn't come yet means a clock was ahead back then. Only the counted days can be trusted for those. */
+    if (n >= C.KEEP && (now - at >= C.KEEP * DAY || at > now + DAY)) due.push(id); else q.bin[key] = from; }
+  if (files) for (const f of files) { if (used.has(f)) continue; const [from, n] = age(was.pic, f); if (n >= 14) drop.push(f); q.pic[f] = from; } else q.pic = was.pic || {};
+  return { recs: C.emptied(s, due), drop, seen: q };
+};
+/* Days left for the screen. When the date can't be trusted, or says it's over while the app is still counting, it shows what the
+   count has left. 0 means any day now. */
+C.daysLeft = (x, now, seen) => { const left = x.at > now + DAY ? 0 : Math.max(0, Math.min(C.KEEP, Math.ceil((x.at + C.KEEP * DAY - now) / DAY))); if (left) return left; const f = seen && seen.bin && seen.bin[x.id + '|' + x.at]; return Math.max(0, C.KEEP - (Number.isFinite(f) ? seen.days - f : 0)); };
+/* Every photo a record still needs, counting the ones that can be brought back. */
+C.photos = s => new Set([...C.list(s, 'tx'), ...C.trash(s).map(x => x.rec)].map(x => x.photo).filter(p => /^p_\w+$/.test(p || '')));
+const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
+/* Something that's already here and looks the same, in case it was typed again after it was deleted. */
+C.lookalike = (s, r) => C.list(s, r.k).find(x => x.id !== r.id && (r.k === 'tx' ? x.t === r.t && x.date === r.date && x.amt === r.amt && (r.t !== 'adj' || x.w === r.w) : r.k === 'budget' ? x.from <= r.to && r.from <= x.to :
+  r.k === 'debt' ? x.dir === r.dir && x.amt === r.amt && same(x.who, r.who) : ['wallet', 'bill', 'goal', 'pot'].includes(r.k) ? same(x.name, r.name) : r.k === 'pay' ? x.debt === r.debt && x.amt === r.amt && x.date === r.date : r.k === 'save' ? x.goal === r.goal && x.amt === r.amt && x.date === r.date : x.pot === r.pot && x.amt === r.amt && x.date === r.date)) || null;
+/* Brings one back: the same record under the same id, with what changed around it in the meantime put right. */
+C.bringBack = (s, id, today) => {
+  const t = s[id] && s[id].del && C.trash(s).find(x => x.id === id); if (!t) return null; const m = s[id], r = { ...t.rec }, recs = [r], back = { recs, rec: r, linked: 0 };
+  if (r.k === 'tx' || r.k === 'bill') {
+    if (r.cat) { const g = C.follow(s, { cat: r.cat, sub: r.sub }); r.cat = g.cat; r.sub = g.sub; }
+    /* Its pot is gone, so it's treated like the pot's other records were when the pot was deleted. */
+    if (r.pot && (!s[r.pot] || s[r.pot].del)) { delete r.pot; back.lostPot = 1; if (r.k === 'bill' || r.t === 'out') r.nb = 1; }
+  }
+  /* A bill that logs itself starts again from its next date. Whatever it missed while it was deleted isn't logged. */
+  if (r.k === 'bill' && r.auto && r.next && r.next < today) { if (r.every === 'once') delete r.auto; else for (let n = 0; r.next < today && n < 6000; n++) r.next = C.nextDue(r, r.next); back.skipped = 1; }
+  /* A pot gets back the records it had, except the ones you've since put somewhere else. */
+  if (r.k === 'pot') for (const i of Array.isArray(m.links) ? new Set(m.links) : []) { const x = typeof i === 'string' && s[i]; if (!x || x.del || !(x.k === 'tx' || x.k === 'bill') || x.pot || x.cov || x.alloc || ((x.k === 'bill' || x.t === 'out') && !x.nb)) continue; recs.push({ ...x, pot: id, nb: undefined }); back.linked++; }
+  if (r.k === 'goal') back.saved = C.list(s, 'save').filter(x => x.goal === id).reduce((n, x) => n + x.amt, 0);
+  back.twin = C.lookalike(s, r); return back;
 };
 
 /* ---------- wallets and banks ---------- */
@@ -542,6 +599,6 @@ C.hubFeed = (s, today, now) => {
     bills: C.bills(s).filter(b => b.next <= C.addDays(today, 30)).map(b => ({ id: b.id, title: b.name, due: b.next, amount: b.amt ? b.amt / 100 : null })),
     owedToMe: sum('owed') / 100, iOwe: sum('owe') / 100 };
 };
-for (const n of ['wallets', 'paidBack', 'covered', 'debts', 'goals', 'pots', 'cats', 'details', 'notePicks', 'ranked', 'safe', 'recap', 'months', 'year', 'billMonth', 'missing', 'spentMine', 'lastCount', 'budgetNow']) C[n] = memo(n, C[n]);
+for (const n of ['trash', 'wallets', 'paidBack', 'covered', 'debts', 'goals', 'pots', 'cats', 'details', 'notePicks', 'ranked', 'safe', 'recap', 'months', 'year', 'billMonth', 'missing', 'spentMine', 'lastCount', 'budgetNow']) C[n] = memo(n, C[n]);
 root.Core = C; if (typeof module !== 'undefined') module.exports = C;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

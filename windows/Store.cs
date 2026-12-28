@@ -35,5 +35,7 @@ class Store {
         } catch { try { File.Delete(n); } catch (Exception) { } throw; }
     }
     public static string Photo(string id) { if (!Regex.IsMatch(id, "^p_[A-Za-z0-9]{1,40}$")) throw new Exception("name"); return Path.Combine("photos", id); }
+    /// Takes the copies beside it too.
+    public void DropPhoto(string id) { string f = P(Photo(id)); foreach (string end in new[] { ".new", ".prev", "" }) File.Delete(f + end); }
     public string[] Photos() { return Array.FindAll(Array.ConvertAll(Directory.GetFiles(P("photos")), Path.GetFileName), f => f.IndexOf('.') < 0); }
 }
