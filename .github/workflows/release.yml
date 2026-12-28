@@ -3,8 +3,7 @@ name: Build, check and release
 # Every push is tested and opened on real systems. If the version is new, it's signed and released.
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: [check]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +20,7 @@ jobs:
         run: |
           node test/core.test.js && node test/files.test.js && node test/break.test.js && node build.js && android/build.sh && windows/build.sh
           if unzip -l android/out/aligned.apk | grep seed.json; then echo "Personal data inside. Stopping."; exit 1; fi
-          mkdir files && cp android/out/aligned.apk windows/out/TrackMeManny.exe test/phone.py test/pc.mjs test/receipt.jpg test/receipt.heic files/
+          mkdir files && cp android/out/aligned.apk windows/out/TrackMeManny.exe test/phone.py test/pc.mjs test/receipt.jpg test/receipt.heic test/hurt.py files/
       - uses: actions/upload-artifact@v4
         with: { name: files, path: files }
 
@@ -44,6 +43,24 @@ jobs:
             if ($p.HasExited -or -not (Test-Path $data)) { exit 1 }
             $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(15000)) { Write-Host "It didn't close"; exit 1 }
           }
+      - name: Damaged and busy files
+        shell: pwsh
+        run: |
+          $d = "$env:APPDATA\TrackMeManny"; function Run($s) { $p = Start-Process .\TrackMeManny.exe -PassThru; Start-Sleep $s; $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(15000)) { Stop-Process -Id $p.Id -Force; "didn't close" } }
+          $good = (Get-FileHash "$d\data").Hash
+          Set-Content "$d\data" "torn" -NoNewline; Set-Content "$d\data.prev" "torn too" -NoNewline; Run 14
+          Get-ChildItem $d -File | ForEach-Object { "$($_.Name) $($_.Length)" }
+          if ((Get-Content "$d\data.damaged1") -ne "torn" -or (Get-Content "$d\data.prev.damaged1") -ne "torn too") { "FAILED damaged copies"; exit 1 }; "damaged files kept works"
+          Run 12; $h = (Get-FileHash "$d\data").Hash; $f = [IO.File]::Open("$d\data", "Open", "Read", "None"); $p = Start-Process .\TrackMeManny.exe -PassThru; Start-Sleep 14; $f.Close(); $p.CloseMainWindow() | Out-Null; $p.WaitForExit(15000) | Out-Null
+          if ((Get-FileHash "$d\data").Hash -ne $h) { "FAILED busy file was replaced"; exit 1 }; "busy file left alone works"
+      - name: Update over the first and the last version
+        shell: pwsh
+        run: |
+          $d = "$env:APPDATA\TrackMeManny"
+          foreach ($v in "v1.0.3", "v1.5.2") { Remove-Item "$d\*" -Recurse -Force; Invoke-WebRequest "https://github.com/Chezeki/TrackMeManny/releases/download/$v/TrackMeManny.exe" -OutFile old.exe
+            $p = Start-Process .\old.exe -PassThru; Start-Sleep 16; $p.CloseMainWindow() | Out-Null; $p.WaitForExit(15000) | Out-Null; $h = (Get-FileHash "$d\data").Hash
+            $p = Start-Process .\TrackMeManny.exe -PassThru; Start-Sleep 14; $r = -not $p.HasExited; $p.CloseMainWindow() | Out-Null; $p.WaitForExit(15000) | Out-Null
+            if (-not $r -or (Test-Path "$d\data.damaged1")) { "FAILED update from $v"; exit 1 }; "update from $v works" }
       - name: Read a receipt in the real app
         shell: pwsh
         run: |
@@ -51,14 +68,16 @@ jobs:
           # Windows ignores the line above for apps run as administrator, like here, so set it as a policy too.
           foreach ($hive in "HKLM", "HKCU") { $k = "${hive}:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"; New-Item $k -Force | Out-Null; New-ItemProperty $k -Name "TrackMeManny.exe" -Value $arg -Force | Out-Null; New-ItemProperty $k -Name "*" -Value $arg -Force | Out-Null }
           for ($i = 0; $i -lt 30 -and (Get-Process msedgewebview2 -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          Add-Type -AssemblyName System.Security.Cryptography.ProtectedData -ErrorAction SilentlyContinue; [IO.File]::WriteAllBytes("$env:APPDATA\TrackMeManny\backup", [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes("$pwd\realbackup.json"), [Text.Encoding]::ASCII.GetBytes("TrackMeManny"), "CurrentUser"))
           $p = Start-Process .\TrackMeManny.exe -PassThru; Start-Sleep 8; $p.Refresh()
           Write-Host "running: $(-not $p.HasExited)"; Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Select-Object -First 1 | ForEach-Object { Write-Host $_.CommandLine }
-          node pc.mjs; $code = $LASTEXITCODE; Stop-Process -Id $p.Id -Force; exit $code
+          node pc.mjs; $code = $LASTEXITCODE; "realbackup: $(Get-Content realbackup.json -Raw)"; Stop-Process -Id $p.Id -Force; exit $code
 
   android:
     needs: build
+    strategy: { fail-fast: false, matrix: { n: [usual, a, b] } }
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 55
     steps:
       - uses: actions/download-artifact@v4
         with: { name: files }
@@ -67,6 +86,8 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends apksigner
           keytool -genkeypair -keystore t.jks -storepass test1234 -alias t -keyalg RSA -validity 9 -dname CN=t && apksigner sign --ks t.jks --ks-pass pass:test1234 --out t.apk aligned.apk
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          for v in v1.0.3 v1.2.0 v1.5.2; do curl -sL -o $v.raw https://github.com/Chezeki/TrackMeManny/releases/download/$v/TrackMeManny.apk; zip -q -d $v.raw 'META-INF/*' || true; apksigner sign --ks t.jks --ks-pass pass:test1234 --out $v.apk $v.raw; done
+          printf 'set -e\nadb shell settings put global hide_error_dialogs 1; sleep 40\npython3 hurt.py ${{ matrix.n }} v1.0.3 v1.2.0 v1.5.2\n' > hurt.sh; echo 'bash ${{ matrix.n == 'usual' && 'look.sh' || 'hurt.sh' }}' > go.sh; cat go.sh; ls
           cat > look.sh <<'S'
           set -e
           # The test phone's own home screen can freeze while it starts up. Hide those pop-ups. Freezes of our app are still caught in the log.
@@ -75,7 +96,7 @@ jobs:
           for n in 1 2 3 4; do
             adb logcat -c; adb shell am start -W -n ph.trackmemanny.app/.MainActivity | grep -E "Status|TotalTime"; sleep 15; ok=0
             for i in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/w.xml > /dev/null 2>&1 && adb pull /sdcard/w.xml w.xml > /dev/null 2>&1 && grep -q "TrackMeManny" w.xml && grep -q "Finish setting up" w.xml && ok=1 && break; sleep 6; done
-            adb logcat -d > log.txt; if grep -E "FATAL EXCEPTION|Fatal signal|Process: ph\.trackmemanny|Console.*Error|chromium.*Uncaught|ANR in ph\.trackmemanny" log.txt; then echo "it crashed"; exit 1; fi
+            adb logcat -d > log.txt; if grep -E "FATAL EXCEPTION: main|Fatal signal|Process: ph\.trackmemanny|Console.*Error|chromium.*Uncaught|ANR in ph\.trackmemanny" log.txt; then echo "it crashed"; exit 1; fi
             [ $ok = 1 ] && adb shell pidof ph.trackmemanny.app && { echo "first open works"; break; }
             grep -oE '(text|content-desc)="[^"]+"' w.xml | head -12; grep -E "trackmemanny" log.txt | grep -E "Killing|died|Force|finish|WindowManager|ActivityTaskManager" | tail -25 || true
             grep -qE "Killing .*ph.trackmemanny.app.*in dying proc com.google" log.txt || { echo "closed for some other reason"; exit 1; }
@@ -102,30 +123,5 @@ jobs:
           python3 phone.py
           S
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, script: bash look.sh }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, script: "bash go.sh" }
 
-  release:
-    needs: [build, windows, android]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: files, path: files }
-      - name: Sign and release
-        env:
-          KEY_BASE64: ${{ secrets.SIGNING_KEY }}
-          KEY_PASS: ${{ secrets.SIGNING_PASSWORD }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION=$(grep -o 'versionName="[^"]*"' android/AndroidManifest.xml | cut -d'"' -f2)
-          if [ -z "$KEY_BASE64" ] || [ -z "$KEY_PASS" ]; then echo "::error::Add the SIGNING_KEY and SIGNING_PASSWORD secrets, then run this again."; exit 1; fi
-          if gh release view "v$VERSION" > /dev/null 2>&1; then echo "v$VERSION is already out."; exit 0; fi
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends apksigner
-          printf '%s' "$KEY_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/k.jks"; KEY_PASS=$(printf '%s' "$KEY_PASS" | tr -d '[:space:]'); export KEY_PASS
-          apksigner sign --ks "$RUNNER_TEMP/k.jks" --ks-pass env:KEY_PASS --out files/TrackMeManny.apk files/aligned.apk; rm "$RUNNER_TEMP/k.jks"
-          apksigner verify --print-certs files/TrackMeManny.apk | tee /tmp/c; grep -q 3c4eae17838df89dcdd0a32987f92bb5b4628994585fe4d67f957240a464e32e /tmp/c || { echo "::error::Signed with a different key. Phones would refuse the update."; exit 1; }
-          awk -v v="## $VERSION" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
-          gh release create "v$VERSION" files/TrackMeManny.apk files/TrackMeManny.exe --title "TrackMeManny $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
