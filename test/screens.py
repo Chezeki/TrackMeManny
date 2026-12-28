@@ -87,4 +87,6 @@ with sync_playwright() as p:
     # ---- nothing in it yet, and tapping fast
     g = app(); page(g, 'Monthly recap'); x = g.locator('#main').inner_text() + g.locator('#fx').inner_text(); t('Monthly recap with no records', 'Invalid' not in x and 'undefined' not in x, x[:80]); g.click('text=See the year'); g.wait_for_timeout(100); t('  See the year', not g.errs, g.errs)
     g = app({'data': store()}); g.click('#plus'); g.locator('#ring button', has_text='Expense').click(); g.locator('dialog .amt').fill('77'); x = g.locator('dialog [type=submit]').bounding_box(); [g.mouse.click(x['x'] + 30, x['y'] + 20) for _ in range(4)]; g.wait_for_timeout(600); t('four fast taps on Save make one expense', len(tx(g)) == 1, len(tx(g)))
+    g = app({'data': store()}); page(g, 'Wallets'); g.click('text=Add a wallet or bank'); g.locator('dialog input').first.fill('Maya'); g.locator('dialog .amt').fill('99999999999999'); g.locator('dialog [type=submit]').click(); g.wait_for_timeout(600)
+    t('an impossible wallet amount is refused, not saved and lost later', g.evaluate("Object.values(JSON.parse(F.data||'{}')).every(Core.valid)") and g.locator('dialog .err').inner_text() != '', recs(g))
 print('%d passed, %d failed' % (ok, bad)); sys.exit(1 if bad else 0)
