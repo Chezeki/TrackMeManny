@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 1.6.0
 - Recently deleted, under Everything: what you delete stays there for 30 days, and Bring back returns it the way it was. After that it's cleared by itself, or right away with Empty now.
 - It asks first when you already have one that looks the same, and says so when a savings goal takes its money out of your wallets again.
 - A pot comes back with its records. A bill that logs itself continues from its next date and doesn't log what it missed.
