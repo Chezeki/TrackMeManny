@@ -86,16 +86,16 @@ class Window : Form {
     }
     string Work(string name, string[] a) {
         switch (name) {
-            case "load": return store.Read("data"); case "loadPrev": return store.Read("data.prev"); case "save": store.Write("data", a[0]); return "ok";
+            case "load": return store.Read("data"); case "loadPrev": return store.Read("data.prev"); case "save": store.Write("data", a[0]); return "ok"; case "keepBroken": store.KeepBroken(); return "ok";
             case "seed": { var b = Program.Inside("seed.json"); return b == null ? "" : Encoding.UTF8.GetString(b); }
-            case "metaGet": return store.Read("meta"); case "metaSet": store.Write("meta", a[0]); return "ok";
+            case "metaGet": return store.ReadOr("meta"); case "metaSet": store.Write("meta", a[0]); return "ok";
             case "photoList": return Json().Serialize(store.Photos()); case "photoGet": return store.Read(Store.Photo(a[0])); case "photoPut": store.Write(Store.Photo(a[0]), a[1]); return "ok";
             case "send": using (var l = new Link(a[2])) return l.Send(a[0], int.Parse(a[1]), a[3]);
             case "find": using (var l = new Link(a[0])) return Json().Serialize(l.Find().Select(p => new Dictionary<string, object> { { "host", p.host }, { "port", p.port }, { "name", p.name } }));
             case "serve": if (server != null) server.Dispose(); server = new Link(a[0]); server.Serve(Ask); return "ok";
             case "answer": { TaskAnswer t; if (asks.TryGetValue(a[0], out t)) { t.Text = a[1]; t.Done.Set(); } return "ok"; }
             case "address": return string.Join(" or ", Link.Addresses().Select(x => x[0]).Take(2));
-            case "autoBackup": { string f = store.Read("backup"); if (f == "") return "none"; File.WriteAllText(f, a[0], new UTF8Encoding(false)); return "ok"; }
+            case "autoBackup": { string f = store.Read("backup"); if (f == "") return "none"; Store.Replace(f, a[0]); return "ok"; }
             case "look": store.Write("look", a[0] + "|" + a[1]); BeginInvoke((Action)(() => Tint(a[1] == "1"))); return "ok";
             case "recent": return Json().Serialize(Pics.Latest(Pics.Folders(), 11)); case "recentGet": return Pics.Get(a[0]);
             case "ready": case "exit": case "remind": return "ok"; default: throw new Exception("unknown " + name);

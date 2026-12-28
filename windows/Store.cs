@@ -14,8 +14,15 @@ class Store {
     public void Write(string name, string text) {
         string f = P(name), n = f + ".new", p = f + ".prev"; byte[] b = ProtectedData.Protect(Encoding.UTF8.GetBytes(text), Salt, DataProtectionScope.CurrentUser);
         using (var s = new FileStream(n, FileMode.Create)) { s.Write(b, 0, b.Length); s.Flush(true); }
-        if (File.Exists(f)) { File.Delete(p); File.Move(f, p); } File.Move(n, f);
+        /* All in one step. If something else has the file open, like an antivirus, both old files stay as they are and it tries again. */
+        for (int i = 0; ; i++) try { if (File.Exists(f)) File.Replace(n, f, p, true); else File.Move(n, f); return; } catch (IOException) { if (i == 5) throw; System.Threading.Thread.Sleep(150); }
     }
+    /// Copies of files that couldn't be read, so saving never throws away what might still be rescued.
+    public void KeepBroken() { foreach (string name in new[] { "data", "data.prev" }) if (File.Exists(P(name))) for (int i = 1; i < 100; i++) { string to = P(name + ".damaged" + i); if (!File.Exists(to)) { File.Copy(P(name), to); break; } } }
+    /// Small settings: the copy from the save before is better than nothing.
+    public string ReadOr(string name) { try { string t = Read(name); if (t != "") return t; } catch (Exception) { } return Read(name + ".prev"); }
+    /// A backup is written beside the old one first, so a crash halfway can't ruin it.
+    public static void Replace(string f, string text) { string n = f + ".new"; File.WriteAllText(n, text, new UTF8Encoding(false)); if (File.Exists(f)) File.Replace(n, f, null, true); else File.Move(n, f); }
     public static string Photo(string id) { if (!Regex.IsMatch(id, "^p_[A-Za-z0-9]{1,40}$")) throw new Exception("name"); return Path.Combine("photos", id); }
     public string[] Photos() { return Array.FindAll(Array.ConvertAll(Directory.GetFiles(P("photos")), Path.GetFileName), f => f.IndexOf('.') < 0); }
 }

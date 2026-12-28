@@ -16,7 +16,9 @@ Needs Node, `mono-devel` and Ubuntu's packages: `aapt apksigner dalvik-exchange 
 ```
 node test/core.test.js    # the money logic, in seconds
 node test/files.test.js   # messy sheets, odd backups, and files piled onto each other
+node test/break.test.js   # bugs found by trying to break it: typing, bills on two devices
 node build.js             # out/index.html is the clickable draft, out/app.html is the real app
+python3 test/screens.py   # run build.js first. A pretend phone and PC whose files, clock and other device go wrong (needs playwright)
 android/build.sh          # run build.js first. Makes an unsigned apk
 windows/build.sh          # run build.js first
 ```

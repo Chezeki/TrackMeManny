@@ -76,7 +76,9 @@ public class MainActivity extends Activity {
             case "loadPrev": return read(new File(dir, "data.prev.json"));
             case "seed": try (InputStream in = getAssets().open("seed.json")) { return text(in); } catch (FileNotFoundException e) { return ""; }
             case "save": write("data", a[0]); return "ok";
-            case "metaGet": return read(new File(dir, "meta.json"));
+            case "keepBroken": keepBroken(); return "ok";
+            /* If the phone died between two steps of a save, the copy from the save before is still there. */
+            case "metaGet": { String m = read(new File(dir, "meta.json")); return m.isEmpty() ? read(new File(dir, "meta.prev.json")) : m; }
             case "metaSet": write("meta", a[0]); return "ok";
             case "photoList": { JSONArray j = new JSONArray(); String[] l = photos.list(); if (l != null) for (String f : l) if (!f.endsWith(".tmp")) j.put(f); return j.toString(); }
             case "photoGet": return read(photo(a[0]));
@@ -113,6 +115,10 @@ public class MainActivity extends Activity {
     static void put(File f, String t) throws IOException { File tmp = new File(f.getPath() + ".tmp"); try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(t.getBytes("UTF-8")); o.getFD().sync(); } if (!tmp.renameTo(f)) throw new IOException("rename"); }
     /** The last good file is kept beside the new one, in case the phone dies in the middle. */
     void write(String name, String t) throws IOException { File f = new File(dir, name + ".json"), p = new File(dir, name + ".prev.json"), n = new File(dir, name + ".new"); put(n, t); if (f.exists()) f.renameTo(p); if (!n.renameTo(f)) throw new IOException("rename"); }
+    /** Copies of files that couldn't be read, so saving never throws away what might still be rescued. */
+    void keepBroken() throws IOException {
+        for (String name : new String[]{"data.json", "data.prev.json"}) { File f = new File(dir, name); if (f.exists()) for (int i = 1; i < 100; i++) { File to = new File(dir, name + ".damaged" + i); if (to.exists()) continue; try (InputStream in = new FileInputStream(f); OutputStream o = new FileOutputStream(to)) { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); } break; } }
+    }
     byte[] bytes(String t, String kind) throws IOException { return "xlsx".equals(kind) ? android.util.Base64.decode(t, android.util.Base64.DEFAULT) : t.getBytes("UTF-8"); }
     void writeTo(Uri u, String t) throws IOException { writeTo(u, t.getBytes("UTF-8")); }
     void writeTo(Uri u, byte[] t) throws IOException { try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new IOException("closed"); o.write(t); } }
@@ -147,6 +153,9 @@ public class MainActivity extends Activity {
                 writeTo(u, bytes(t, kind));
                 if (keep) { String v = ""; try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); v = u.toString(); } catch (RuntimeException e) { /* this place doesn't allow automatic backups */ } prefs.edit().putString("backup", v).apply(); }
                 reply(id, true, "ok"); } catch (Throwable e) { reply(id, false, "bad"); } } });
+        } else if (result == RESULT_OK && (what == SAVE || what == PICK)) {
+            /* The phone closed this app to make room while the other screen was open, so nobody is waiting for the answer any more. */
+            android.widget.Toast.makeText(this, what == SAVE ? "That didn't save, because your phone closed the app halfway. Please try again." : "Your phone closed the app while you picked a photo. Please try again.", android.widget.Toast.LENGTH_LONG).show();
         } else if (what == UNLOCK) { unlocking = false; if (result == RESULT_OK) { left = 0; web.setVisibility(View.VISIBLE); } else finish(); }
     }
 

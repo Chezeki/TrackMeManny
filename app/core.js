@@ -246,12 +246,14 @@ C.bills = s => C.list(s, 'bill').filter(b => b.next).sort((a, b) => a.next < b.n
 C.dueIn = (b, to) => { let n = 0, d = b.next; while (d && d <= to && n < 60) { n++; if (b.every === 'once') break; d = C.nextDue(b, d); } return n; };
 /* What paying a bill logs, and where its next due date lands. */
 C.billTx = (s, b, o) => ({ k: 'tx', t: 'out', cat: b.cat || 'Bills', sub: b.sub || '', note: b.name, w: b.w, bill: b.id, ty: b.ty || C.typeOf(b.cat || 'Bills', b.sub, s), nb: b.nb, pot: b.pot, cov: b.cov, amt: b.amt, ...o });
-/* Bills with auto on log themselves on the due date. Every device works out the same id and time, so two devices never log it
-   twice, and anything you changed or deleted afterwards stays that way. */
+/* One payment per bill per due date: every device gives it the same id, so a bill paid on two of them still counts once. */
+C.payId = b => 'au_' + b.id.slice(0, 40) + '_' + b.next.replace(/-/g, '');
+/* Bills with auto on log themselves on the due date. The time comes from the bill, so the newest version of the bill wins, and
+   anything you typed, changed or deleted yourself stays that way. A payment you took back with Undo (undo) may log itself again. */
 C.autoPay = (s, today) => {
   const out = [];
   for (const b0 of C.bills(s)) { let b = b0; for (let n = 0; b.auto && b.amt > 0 && b.next && b.next <= today && n < 120; n++) {
-    const at = +C.day(b.next); out.push({ ...C.billTx(s, b, { date: b.next }), id: 'au_' + b.id.slice(0, 40) + '_' + b.next.replace(/-/g, ''), u: at, c: at, auto: 1 });
+    const id = C.payId(b), was = s[id]; out.push({ ...C.billTx(s, b, { date: b.next }), id, u: was && was.del && was.undo ? was.u + 1 : b.u + 1, c: +C.day(b.next), auto: 1 });
     b = { ...b, next: b.every === 'once' ? '' : C.nextDue(b, b.next), u: b.u + 1 };
   } if (b !== b0) out.push(b); }
   return JSON.parse(JSON.stringify(out));
@@ -363,15 +365,25 @@ C.findDate = (t, today) => {
     if (d < 1 || d > new Date(y, mo, 0).getDate()) return { date: today };
     let v = y + '-' + pad(mo) + '-' + pad(d); if (v > today) v = (y - 1) + v.slice(4); return { date: v, cut: m[0] };
   }
+  /* 12/25. Things like 1/2 chicken and 24/7 are not dates. */
+  if ((m = t.match(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/)) && !/^(1\/[2348]|2\/3|3\/4)$/.test(m[0])) { const v = today.slice(0, 4) + '-' + pad(+m[1]) + '-' + pad(+m[2]), w = v > today ? (today.slice(0, 4) - 1) + v.slice(4) : v; if (realDay(w)) return { date: w, cut: m[0] }; }
   return { date: today };
 };
 C.parse = (text, s, today, hour, lastWallet) => {
   let t = ' ' + text.replace(/\s+/g, ' ').trim() + ' '; if (!t.trim()) return null;
   let cashIn = false; t = t.replace(/\bcash ?-?in\b/i, () => { cashIn = true; return ' '; });
   const dt = C.findDate(t, today); if (dt.cut) t = t.replace(dt.cut, ' ');
+  t = t.replace(/(\p{Extended_Pictographic}\uFE0F?)(?=[₱\d])/gu, '$1 ').replace(/(\d)(?=\p{Extended_Pictographic})/gu, '$1 ');
   /* The amount: a number with a peso sign, or else the biggest one ("24 chicken 483" is 483). */
-  const re = /(^|\s)([+₱]|php ?|p)?\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k)?(?=\s|$)/gi; let m, nums = [];
-  while ((m = re.exec(t))) { nums.push({ raw: m[0], sign: m[2] && m[2] !== '+', c: Math.round(Number(m[3].replace(/,/g, '') + (m[4] || '')) * (m[5] ? 1000 : 1) * 100) }); re.lastIndex = m.index + m[0].length; }
+  const find = () => {
+    const re = /(^|[\s(])([+₱]|php ?|p)?\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(k)?(\s?(?:php|pesos?))?[!?.,;:)]*(?=\s|$)/gi, l = []; let m;
+    while ((m = re.exec(t))) { l.push({ raw: m[0], sign: m[6] || (m[2] && m[2] !== '+'), long: !m[2] && !m[6] && /^(\d{7,}|0\d{3,})$/.test(m[3]), c: Math.round(Number(m[3].replace(/,/g, '') + (m[4] || '')) * (m[5] ? 1000 : 1) * 100) }); re.lastIndex = m.index + m[0].length; }
+    /* Phone and order numbers aren't the amount when there's a normal number too. */
+    return l.some(n => !n.long) ? l.filter(n => !n.long) : l;
+  };
+  let nums = find();
+  /* "150lunch" and "lunch150", but only when there's no other number, so 7eleven and 100plus stay names. */
+  if (!nums.length) { t = t.replace(/(^|\s)(₱?\d{2,}(?:\.\d{1,2})?)(?=[a-zñ]{3,}(?:\s|$))/i, '$1$2 ').replace(/(\s[a-zñ]{3,})(?=₱?\d{2,}(?:\.\d{1,2})?[!?.,]*(?:\s|$))/i, '$1 '); nums = find(); }
   const pick = nums.filter(n => n.sign)[0] || nums.slice().sort((a, b) => b.c - a.c)[0];
   if (!pick || !pick.c || pick.c > 1e11) return { missing: 'amount' };
   const plus = /^\s*\+/.test(t); t = t.replace(pick.raw, ' ').replace(/^\s*\+/, ' ');
@@ -400,7 +412,7 @@ C.parse = (text, s, today, hour, lastWallet) => {
   if ((dm = low.match(/\b(lent|pinautang|pautang|pahiram|pinahiram)\b/)) || (dm = low.match(/\bowes( me)?\b/))) return { k: 'debt', dir: 'owed', ...base, ...who(clean(cutWord(t, dm))) };
   if ((dm = low.match(/\b(i owe|owe|utang( ko)?( kay)?|borrowed|humiram|hiram)\b/))) return { k: 'debt', dir: 'owe', ...base, ...who(clean(cutWord(t, dm))) };
   const note = clean(t);
-  if (plus || /\b(allowance|baon|salary|sahod|received|refund|reimburse\w*|bigay|cashback)\b/.test(low) || /\bfrom (mom|dad|mama|papa|mommy|daddy|ate|kuya|lola|lolo|tita|tito)\b/.test(low))
+  if (plus || /\b(allowance|baon|salary|sahod|sweldo|suweldo|received|refund|reimburse\w*|bigay|cashback)\b/.test(low) || /\bfrom (mom|dad|mama|papa|mommy|daddy|ate|kuya|lola|lolo|tita|tito)\b/.test(low))
     return { k: 'tx', t: 'in', ...base, note, allowance: /\b(allowance|baon)\b/.test(low) || undefined };
   const g = C.guess(s, note, hour);
   return { k: 'tx', t: 'out', ...base, cat: g.cat, sub: g.sub, note, unsure: g.unsure };
