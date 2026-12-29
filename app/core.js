@@ -14,6 +14,10 @@ C.money = (c, dec) => {
   return (neg ? '\u2212' : '') + '₱' + Math.floor(c / 100).toLocaleString('en-US') + (dec === false || (!cents && !dec) ? '' : '.' + pad(cents));
 };
 C.toCents = v => { const n = Number(String(v).replace(/[₱,\s]/g, '').replace(/^php/i, '')); return isFinite(n) ? Math.round(n * 100) : NaN; };
+/* An amount someone typed. Stricter: 1,50 could mean 1.50 or 150, so it's asked again instead of guessed. */
+C.typed = v => { const t = String(v).replace(/[₱\s]/g, '').replace(/^php/i, ''); return /\d/.test(t) && /^[+-]?(\d*|\d{1,3}(,\d{3})+)(\.\d*)?$/.test(t) ? C.toCents(t) : NaN; };
+/* Names people type are used as keys, so lists by name start from this. A plain {} already has a "constructor" in it. */
+const bare = () => Object.create(null), has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
 
 /* Started from the Expense Master tab of the original sheet, then sorted: Fun Stuff and Medical stand on their own. */
 C.CATS = {
@@ -43,6 +47,8 @@ C.tidy = x => { const v = { ...x }; if (v.sub && SAME[v.sub.toLowerCase()]) v.su
   if (v.tags) { if (v.tags.length) v.f = { ...v.f, Note: v.tags.join(', ') }; delete v.tags; } return v; };
 /* Fixed, Variable or Investment. Your own choice for a subcategory wins, then its category's, then the usual. */
 C.typeOf = (cat, sub, s) => { if (!cat) return 'Variable'; const a = s && sub && live(s, cat, sub), b = s && live(s, cat, ''); return (a && a.ty) || (b && b.ty) || usualType(cat, sub); };
+/* What an expense counts as. A sheet may say "fixed" or something else entirely, and it still has to land on one of the three. */
+C.kindOf = (x, s) => { const m = /^\s*(fixed|variable|invest)/i.exec(x.ty || ''); return m ? { f: 'Fixed', v: 'Variable', i: 'Investment' }[m[1][0].toLowerCase()] : C.typeOf(x.cat, x.sub, s); };
 const usualType = (cat, sub) => cat === 'Investments' ? 'Investment' : cat === 'Subscriptions' || /^(Rent|LPG)/.test(sub || '') ? 'Fixed' : 'Variable';
 C.starter = () => [
   { id: 'w_cash', u: 1, k: 'wallet', name: 'Cash', o: 1 },
@@ -211,26 +217,26 @@ C.search = (s, q, opt) => {
   opt = opt || {}; const parts = (q || '').toLowerCase().match(/[^\s:"]+:"[^"]*"|"[^"]*"|\S+/g) || [];
   return C.list(s, 'tx').filter(x => {
     if (x.t === 'adj' && !opt.all) return false;
-    if (opt.t && x.t !== opt.t) return false; if (opt.cat && x.cat !== opt.cat) return false; if (opt.sub && x.sub !== opt.sub) return false; if (opt.ty && (x.t !== 'out' || (x.ty || C.typeOf(x.cat, x.sub, s)) !== opt.ty)) return false; if (opt.w && x.w !== opt.w && x.w2 !== opt.w) return false;
+    if (opt.t && x.t !== opt.t) return false; if (opt.cat && x.cat !== opt.cat) return false; if (opt.sub && x.sub !== opt.sub) return false; if (opt.ty && (x.t !== 'out' || C.kindOf(x, s) !== opt.ty)) return false; if (opt.w && x.w !== opt.w && x.w2 !== opt.w) return false;
     if (opt.ym && x.date.slice(0, 7) !== opt.ym) return false;
-    for (const k in opt.f || {}) if (opt.f[k] && !C.noteParts(k, (x.f || {})[k]).includes(opt.f[k])) return false;
+    for (const k in opt.f || {}) if (opt.f[k] && !C.noteParts(k, has(x.f, k)).includes(opt.f[k])) return false;
     if (!parts.length) return true;
     const hay = C.haystack(s, x);
     return parts.every(p => {
       const m = p.match(/^([^:]+):(.+)$/), un = v => v.replace(/"/g, '');
       if (m && x.f) for (const k in x.f) if (k.toLowerCase() === m[1] && x.f[k].toLowerCase().includes(un(m[2]))) return true;
       if (m) return hay.includes(un(p)) ;
-      const cmp = p.match(/^([<>])₱?(\d[\d,]*)$/); if (cmp) { const n = C.toCents(cmp[2]); return cmp[1] === '>' ? x.amt > n : x.amt < n; }
-      return hay.includes(un(p).replace(/^₱/, '').replace(/^(\d+),(\d{3})/, '$1$2'));
+      const cmp = p.match(/^([<>])₱?(\d[\d,]*(?:\.\d+)?)$/); if (cmp) { const n = C.toCents(cmp[2]); return cmp[1] === '>' ? x.amt > n : x.amt < n; }
+      return hay.includes(un(p).replace(/^₱/, '').replace(/^\d+(?:,\d{3})+/, v => v.replace(/,/g, '')));
     });
   }).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.c || b.u) - (a.c || a.u) || (a.id < b.id ? 1 : -1));
 };
 /* "Sam, Toby" under With means two people, so each can be picked alone. */
 C.noteParts = (k, v) => !v ? [] : /^(with|who|people|friends?)$/i.test(k) ? String(v).split(/\s*(?:,|&|\band\b)\s*/).filter(Boolean) : [String(v)];
 /* Every little note with its answers, most used first. */
-C.notePicks = s => { const o = {}; for (const x of C.list(s, 'tx')) for (const k in x.f || {}) for (const v of C.noteParts(k, x.f[k])) { o[k] = o[k] || {}; o[k][v] = (o[k][v] || 0) + 1; } return Object.entries(o).map(([k, v]) => [k, Object.keys(v).sort((a, b) => v[b] - v[a] || (a < b ? -1 : 1))]); };
+C.notePicks = s => { const o = bare(); for (const x of C.list(s, 'tx')) for (const k in x.f || {}) for (const v of C.noteParts(k, x.f[k])) { o[k] = o[k] || bare(); o[k][v] = (o[k][v] || 0) + 1; } return Object.entries(o).map(([k, v]) => [k, Object.keys(v).sort((a, b) => v[b] - v[a] || (a < b ? -1 : 1))]); };
 /* The detail names and answers used before, for suggestions. */
-C.details = s => { const o = {}; for (const x of C.list(s, 'tx')) for (const k in x.f || {}) (o[k] = o[k] || new Set()).add(x.f[k]); return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, [...v]])); };
+C.details = s => { const o = bare(); for (const x of C.list(s, 'tx')) for (const k in x.f || {}) (o[k] = o[k] || new Set()).add(x.f[k]); for (const k in o) o[k] = [...o[k]]; return o; };
 /* Your own categories and subcategories. A "cat" record adds one, hides one (hide), or says where it moved (into). */
 C.catId = (cat, sub) => 'c_' + C.hash(cat.toLowerCase() + '\n' + (sub || '').toLowerCase());
 C.catRec = (cat, sub, o) => ({ id: C.catId(cat, sub), k: 'cat', cat, sub: sub || '', ...o });
@@ -240,7 +246,7 @@ C.follow = (s, g) => { let { cat, sub } = g; for (let i = 0; i < 8; i++) { const
   const c = live(s, cat, ''), u = sub && live(s, cat, sub); return { ...g, cat: c ? c.cat : cat, sub: u ? u.sub : sub }; };
 C.hidden = (s, cat, sub) => { const a = live(s, cat, ''), b = sub ? live(s, cat, sub) : null; return !!((a && a.hide) || (b && b.hide)); };
 C.cats = (s, all) => {
-  const o = {}, add = (c, u) => { if (!c || (!all && C.hidden(s, c, ''))) return; const a = live(s, c, ''), b = u && live(s, c, u); if (a && !a.hide) c = a.cat; if (b && !b.hide) u = b.sub; o[c] = o[c] || []; if (u && !o[c].includes(u) && (all || !C.hidden(s, c, u))) o[c].push(u); };
+  const o = bare(), add = (c, u) => { if (!c || (!all && C.hidden(s, c, ''))) return; const a = live(s, c, ''), b = u && live(s, c, u); if (a && !a.hide) c = a.cat; if (b && !b.hide) u = b.sub; o[c] = o[c] || []; if (u && !o[c].includes(u) && (all || !C.hidden(s, c, u))) o[c].push(u); };
   for (const c in C.CATS) { add(c); for (const u of C.CATS[c]) add(c, u); }
   for (const r of C.list(s, 'cat')) if (!r.hide) add(r.cat, r.sub);
   for (const x of C.list(s, 'tx')) if (x.t === 'out') add(x.cat, x.sub);
@@ -259,14 +265,14 @@ C.recat = (s, from, to) => {
 C.findCat = (cats, q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean), out = []; if (!w.length) return out; for (const c in cats) { if (w.every(z => c.toLowerCase().includes(z))) out.push({ cat: c, sub: '' }); for (const u of cats[c]) if (w.every(z => (c + ' ' + u).toLowerCase().includes(z)) && w.some(z => u.toLowerCase().includes(z))) out.push({ cat: c, sub: u }); } return out; };
 /* Most used first, with recent ones counting more: a use loses half its weight every 30 days. */
 C.ranked = (s, today) => {
-  const all = C.cats(s), c = {}, k = {};
+  const all = C.cats(s), c = bare(), k = bare();
   for (const x of C.list(s, 'tx')) if (x.t === 'out' && x.cat && !x.miss) { const w = Math.pow(0.5, Math.max(0, C.diff(x.date, today)) / 30); c[x.cat] = (c[x.cat] || 0) + w; const key = x.cat + '\n' + (x.sub || ''); k[key] = (k[key] || 0) + w; }
   const by = (list, f) => list.map((v, i) => [v, f(v) || 0, i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(v => v[0]), own = s.set_cats && !s.set_cats.del && s.set_cats.order || {};
   /* The top three go by use. The rest keep your own order, or the usual one. New ones go last. */
-  const mine = (list, key) => { const o = Array.isArray(own[key]) ? own[key] : [], at = v => { const i = o.indexOf(v); return i < 0 ? 999 : i; }; return list.map((v, i) => [v, at(v), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(v => v[0]); };
-  const cats = mine(Object.keys(all), ''), subs = {}; for (const v of cats) subs[v] = mine(all[v], v);
+  const mine = (list, key) => { const o = Array.isArray(has(own, key)) ? own[key] : [], at = v => { const i = o.indexOf(v); return i < 0 ? 999 : i; }; return list.map((v, i) => [v, at(v), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(v => v[0]); };
+  const cats = mine(Object.keys(all), ''), subs = bare(); for (const v of cats) subs[v] = mine(all[v], v);
   const pairs = Object.keys(k).map(p => p.split('\n')).filter(p => subs[p[0]] && (!p[1] || subs[p[0]].includes(p[1]))).sort((a, b) => k[b.join('\n')] - k[a.join('\n')]);
-  return { pairs, cats, subs, top: by(cats.filter(v => c[v]), v => c[v]).slice(0, 3), topSubs: Object.fromEntries(cats.map(v => [v, by(subs[v].filter(u => k[v + '\n' + u]), u => k[v + '\n' + u]).slice(0, 3)])) };
+  return { pairs, cats, subs, top: by(cats.filter(v => c[v]), v => c[v]).slice(0, 3), topSubs: Object.assign(bare(), Object.fromEntries(cats.map(v => [v, by(subs[v].filter(u => k[v + '\n' + u]), u => k[v + '\n' + u]).slice(0, 3)]))) };
 };
 
 C.debts = s => {
@@ -305,12 +311,13 @@ C.dueIn = (b, to) => { let n = 0, d = b.next; while (d && d <= to && n < 60) { n
 C.billTx = (s, b, o) => ({ k: 'tx', t: 'out', cat: b.cat || 'Bills', sub: b.sub || '', note: b.name, w: b.w, bill: b.id, ty: b.ty || C.typeOf(b.cat || 'Bills', b.sub, s), nb: b.nb, pot: b.pot, cov: b.cov, amt: b.amt, ...o });
 /* One payment per bill per due date: every device gives it the same id, so a bill paid on two of them still counts once. */
 C.payId = b => 'au_' + b.id.slice(0, 40) + '_' + b.next.replace(/-/g, '');
-/* Bills with auto on log themselves on the due date. The time comes from the bill, so the newest version of the bill wins, and
+/* c, its place in the day, comes from the bill too: a wallet counted later that day already has this payment inside its amount.
+   Bills with auto on log themselves on the due date. The time comes from the bill, so the newest version of the bill wins, and
    anything you typed, changed or deleted yourself stays that way. A payment you took back with Undo (undo) may log itself again. */
 C.autoPay = (s, today) => {
   const out = [];
   for (const b0 of C.bills(s)) { let b = b0; for (let n = 0; b.auto && b.amt > 0 && b.next && b.next <= today && n < 120; n++) {
-    const id = C.payId(b), was = s[id]; out.push({ ...C.billTx(s, b, { date: b.next }), id, u: was && was.del && was.undo ? was.u + 1 : b.u + 1, c: +C.day(b.next), auto: 1 });
+    const id = C.payId(b), was = s[id]; out.push({ ...C.billTx(s, b, { date: b.next }), id, u: was && was.del && was.undo ? was.u + 1 : b.u + 1, c: b.u + 1, auto: 1 });
     b = { ...b, next: b.every === 'once' ? '' : C.nextDue(b, b.next), u: b.u + 1 };
   } if (b !== b0) out.push(b); }
   return JSON.parse(JSON.stringify(out));
@@ -359,8 +366,8 @@ C.note = c => c >= 100000 ? 1000 : c >= 50000 ? 500 : c >= 20000 ? 200 : c >= 10
 /* ---------- monthly recap ---------- */
 C.recap = (s, ym) => {
   const tx = C.list(s, 'tx').filter(x => x.date.slice(0, 7) === ym), out = tx.filter(x => x.t === 'out'), sum = a => a.reduce((n, x) => n + x.amt, 0);
-  const cats = {}, days = {}, types = {};
-  for (const x of out) { cats[x.cat] = (cats[x.cat] || 0) + x.amt; days[x.date] = (days[x.date] || 0) + x.amt; const t = x.ty || C.typeOf(x.cat, x.sub, s); types[t] = (types[t] || 0) + x.amt; }
+  const cats = bare(), days = {}, types = {};
+  for (const x of out) { cats[x.cat] = (cats[x.cat] || 0) + x.amt; days[x.date] = (days[x.date] || 0) + x.amt; const t = C.kindOf(x, s); types[t] = (types[t] || 0) + x.amt; }
   const big = Object.entries(days).sort((a, b) => b[1] - a[1])[0];
   return { ym, in: sum(tx.filter(x => x.t === 'in')), out: sum(out), n: out.length, types,
     cats: Object.entries(cats).sort((a, b) => b[1] - a[1]), days,
@@ -412,15 +419,16 @@ const rawGuess = (s, note, hour) => {
   if (best && best[1] >= 1) { const [cat, sub] = best[0].split('\n'); return { cat, sub }; }
   return { cat: 'Miscellaneous', sub: 'Miscellaneous', unsure: true };
 };
+const MONTH = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?', MD = new RegExp('\\b(' + MONTH + ')\\.? (\\d{1,2})\\b', 'i'), DM = new RegExp('\\b(\\d{1,2}) (' + MONTH + ')\\b', 'i'); /* whole names only, so 2 marlboro isn't March 2 */
 const MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 C.findDate = (t, today) => {
   let m;
   if ((m = t.match(/\b(yesterday|kahapon)\b/i))) return { date: C.addDays(today, -1), cut: m[0] };
   if ((m = t.match(/\b(today|ngayon)\b/i))) return { date: today, cut: m[0] };
-  if ((m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})\b/i)) || (m = t.match(/\b(\d{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i))) {
+  if ((m = t.match(MD)) || (m = t.match(DM))) {
     const a = isNaN(m[1]) ? [m[1], m[2]] : [m[2], m[1]], y = +today.slice(0, 4), mo = MON.indexOf(a[0].slice(0, 3).toLowerCase()) + 1, d = +a[1];
     if (d < 1 || d > new Date(y, mo, 0).getDate()) return { date: today };
-    let v = y + '-' + pad(mo) + '-' + pad(d); if (v > today) v = (y - 1) + v.slice(4); return { date: v, cut: m[0] };
+    let v = y + '-' + pad(mo) + '-' + pad(d); if (v > today) v = (y - 1) + v.slice(4); return realDay(v) ? { date: v, cut: m[0] } : { date: today };
   }
   /* 12/25. Things like 1/2 chicken and 24/7 are not dates. */
   if ((m = t.match(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/)) && !/^(1\/[2348]|2\/3|3\/4)$/.test(m[0])) { const v = today.slice(0, 4) + '-' + pad(+m[1]) + '-' + pad(+m[2]), w = v > today ? (today.slice(0, 4) - 1) + v.slice(4) : v; if (realDay(w)) return { date: w, cut: m[0] }; }
@@ -462,7 +470,8 @@ C.parse = (text, s, today, hour, lastWallet) => {
     if (/withdr/.test(low)) { a = [a, b].find(x => x && x !== def) || ws.find(x => x !== def); b = def; }
     else if ((cashIn || /deposit/.test(low)) && a && !b) { b = a; a = def === b ? ws.find(x => x !== b) : def; }
     else if (a && !b) { if (/\bto\s*\u0001/.test(low)) { b = a; a = ws.find(x => x !== b); } else b = ws.find(x => x !== a); }
-    else if (!a) { a = ws.find(x => x !== def); b = def; }
+    else if (!a) { a = ws.find(x => x !== def); b = def; if (cashIn || /deposit/.test(low)) [a, b] = [b, a]; }
+    /* "to maya from gcash" says it backwards. */ else if (/\u0001[^\u0001]*\bfrom\s*\u0001/.test(low)) [a, b] = [b, a];
     if (a && b && a !== b) return { k: 'tx', t: 'move', date: dt.date, amt: pick.c, w: a.id, w2: b.id, note: '' };
   }
   let dm;
@@ -526,14 +535,14 @@ C.fromCsv = (text, s, now) => {
   for (const r of body) {
     const g = i => i >= 0 ? (r[i] || '').replace(/\s+/g, ' ').trim() : '', raw = g(at.amt), amt = raw ? anyAmount(raw, euro) : NaN, date = anyDate(g(at.date), flip);
     if (own) {
-      const t = KIND[g(at.kind).toLowerCase()], id = g(at.id), note = g(at.note).replace(/^'(?=[=+\-@])/, ''); if (!raw && !g(at.date)) continue; if (!t || !date || isNaN(amt) || (t !== 'adj' && !(amt > 0))) { bad++; continue; }
+      /* Takes off the quote that saving put in front. */ const plain = v => v.replace(/^'(?=[=+\-@])/, ''), t = KIND[g(at.kind).toLowerCase()], id = g(at.id), note = plain(g(at.note)); if (!raw && !g(at.date)) continue; if (!t || !date || isNaN(amt) || (t !== 'adj' && !(amt > 0))) { bad++; continue; }
       if (id && /^[\w-]{1,64}$/.test(id) ? s[id] : left[says({ t, date, amt, note })]-- > 0) { had++; continue; }
       const key = [t, date, amt, note.toLowerCase(), walletKey(g(at.acc))].join('|'), n = seen[key] = (seen[key] || 0) + 1, x = { id: /^[\w-]{1,64}$/.test(id) ? id : 'own_' + C.hash(key + '|' + n), u: 1, c: now + recs.length, k: 'tx', t, date, amt, note, w: wallet(g(at.acc)) };
       /* A CSV holds less than a backup or another device does, so its time is the oldest there is and theirs always wins. */
       /* Older files don't say which rows were from before the app, so those stay out of the wallets, and balance fixes can't be used. */
       if (at.old < 0) { if (t === 'adj') { bad++; continue; } x.hist = 1; } else if (g(at.old)) x.hist = 1;
-      if (t === 'move') { x.w2 = wallet(g(at.to)); const f = g(at.fee) ? anyAmount(g(at.fee)) : 0; if (f > 0) x.fee = f; } if (t === 'out') { x.cat = g(at.cat) || 'Miscellaneous'; x.sub = g(at.sub); if (g(at.ty)) x.ty = g(at.ty); } if (t === 'in' && g(at.sub)) x.src = g(at.sub);
-      for (const i of extra) if (g(i)) x.f = { ...x.f, [rows[hi][i].trim()]: g(i) }; recs.push(x); continue;
+      if (t === 'move') { x.w2 = wallet(g(at.to)); const f = g(at.fee) ? anyAmount(g(at.fee)) : 0; if (f > 0) x.fee = f; } if (t === 'out') { x.cat = plain(g(at.cat)) || 'Miscellaneous'; x.sub = plain(g(at.sub)); if (g(at.ty)) x.ty = g(at.ty); } if (t === 'in' && g(at.sub)) x.src = plain(g(at.sub));
+      for (const i of extra) if (g(i)) x.f = { ...x.f, [plain(rows[hi][i].trim())]: plain(g(i)) }; recs.push(x); continue;
     }
     if (!amt) { if (g(at.date) && isNaN(amt) && raw) bad++; continue; }
     if (!date || !(amt > 0)) { bad++; continue; }
@@ -552,7 +561,7 @@ C.fromCsv = (text, s, now) => {
 C.sheets = (s, today) => {
   const name = id => s[id] && s[id].name || '', P = c => c == null ? '' : c / 100, D = d => d ? { d } : '', keys = Object.keys(C.details(s)), tx = C.list(s, 'tx').sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0), back = C.paidBack(s), of = t => tx.filter(x => t.includes(x.t)), EVERY = { month: 'Every month', week: 'Every week', year: 'Every year', once: 'Just once' };
   return [
-    { name: 'Expenses', cols: [['Date', 12], ['Category', 16], ['Subcategory', 22], ['Amount', 13, 1], ['What it was', 30], ['Paid with', 14], ['Counts as', 12], ['Paid back by', 14], ['Got back', 12, 1], ['Pot', 14], ['Outside allowance', 18], ['From old records', 17], ...keys.map(k => [k, 16]), ['ID', 20]], rows: of(['out']).map(x => [D(x.date), x.cat || '', x.sub || '', P(x.amt), x.note || '', name(x.w), x.ty || C.typeOf(x.cat, x.sub, s), x.cov ? x.cov.who : '', x.cov ? P(back[x.id] || 0) : '', name(x.pot), x.nb ? 'Yes' : '', x.hist ? 'Yes' : '', ...keys.map(k => (x.f || {})[k] || ''), x.id]) },
+    { name: 'Expenses', cols: [['Date', 12], ['Category', 16], ['Subcategory', 22], ['Amount', 13, 1], ['What it was', 30], ['Paid with', 14], ['Counts as', 12], ['Paid back by', 14], ['Got back', 12, 1], ['Pot', 14], ['Outside allowance', 18], ['From old records', 17], ...keys.map(k => [k, 16]), ['ID', 20]], rows: of(['out']).map(x => [D(x.date), x.cat || '', x.sub || '', P(x.amt), x.note || '', name(x.w), C.kindOf(x, s), x.cov ? x.cov.who : '', x.cov ? P(back[x.id] || 0) : '', name(x.pot), x.nb ? 'Yes' : '', x.hist ? 'Yes' : '', ...keys.map(k => has(x.f, k) || ''), x.id]) },
     { name: 'Money in', cols: [['Date', 12], ['Amount', 13, 1], ['From', 34], ['Goes into', 14], ['Pays back', 40], ['Pot', 14], ['From old records', 17], ['ID', 20]], rows: of(['in']).map(x => [D(x.date), P(x.amt), x.note || x.sub || '', name(x.w), Object.keys(x.alloc || {}).map(i => s[i] ? s[i].note || s[i].sub || s[i].cat : '').filter(Boolean).join(', '), name(x.pot), x.hist ? 'Yes' : '', x.id]) },
     { name: 'Transfers and fixes', cols: [['Date', 12], ['Kind', 14], ['Amount', 13, 1], ['From', 14], ['To', 14], ['Fee', 10, 1], ['Note', 34], ['ID', 20]], rows: of(['move', 'adj']).map(x => [D(x.date), x.t === 'move' ? 'Transfer' : 'Balance fix', P(x.amt), name(x.w), name(x.w2), P(x.fee), x.note || '', x.id]) },
     { name: 'By month', cols: [['Month', 12], ['Money in', 14, 1], ['Fixed', 13, 1], ['Variable', 13, 1], ['Investments', 13, 1], ['Total spent', 14, 1], ['Net', 14, 1]], rows: C.months(s).map(ym => { const r = C.recap(s, ym), t = k => P(r.types[k] || 0); return [ym, P(r.in), t('Fixed'), t('Variable'), t('Investment'), P(r.out), P(r.in - r.out)]; }) },
@@ -582,7 +591,7 @@ C.toCsv = s => {
   const q = v => { v = String(v == null ? '' : v); if (/^[=+\-@\t]/.test(v) && isNaN(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const name = id => s[id] && s[id].name || '', rows = [['Date', 'Kind', 'Category', 'Expense Name', 'Type', 'Amount', 'Account', 'To account', 'Notes', 'Fee', 'From old records', 'ID', ...Object.keys(C.details(s))]], keys = Object.keys(C.details(s));
   for (const x of C.list(s, 'tx').sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    rows.push([x.date, { out: 'Expense', in: 'Income', move: 'Transfer', adj: 'Balance fix' }[x.t], x.cat || '', x.sub || x.src || '', x.t === 'out' ? x.ty || C.typeOf(x.cat, x.sub, s) : '', (x.amt / 100).toFixed(2), name(x.w), name(x.w2), x.note || '', x.fee ? (x.fee / 100).toFixed(2) : '', x.hist ? 'Yes' : '', x.id, ...keys.map(k => (x.f || {})[k] || '')]);
+    rows.push([x.date, { out: 'Expense', in: 'Income', move: 'Transfer', adj: 'Balance fix' }[x.t], x.cat || '', x.sub || x.src || '', x.t === 'out' ? x.ty || C.typeOf(x.cat, x.sub, s) : '', (x.amt / 100).toFixed(2), name(x.w), name(x.w2), x.note || '', x.fee ? (x.fee / 100).toFixed(2) : '', x.hist ? 'Yes' : '', x.id, ...keys.map(k => has(x.f, k) || '')]);
   return '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
 };
 

@@ -20,6 +20,7 @@ node test/break.test.js   # bugs found by trying to break it: typing, bills on t
 node test/trash.test.js   # recently deleted: bringing back, cleaning, wrong clocks, and a sync with 1.5.3 (needs its tag)
 node build.js             # out/index.html is the clickable draft, out/app.html is the real app
 python3 test/screens.py   # run build.js first. A pretend phone and PC whose files, clock and other device go wrong (needs playwright)
+python3 test/forms.py     # run build.js first. Forms filled in odd ways, on the same pretend phone. Can run beside screens.py
 android/build.sh          # run build.js first. Makes an unsigned apk
 windows/build.sh          # run build.js first
 ```
