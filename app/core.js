@@ -198,6 +198,11 @@ C.replay = (w, ev, today, keepDays) => {
 C.wallets = (s, today) => { const ev = C.moves(s); return C.list(s, 'wallet').sort((a, b) => (a.o || 9) - (b.o || 9) || (a.name < b.name ? -1 : 1)).map(w => ({ ...w, ...C.replay(w, ev[w.id], today) })); };
 C.balances = (s, today) => Object.fromEntries(C.wallets(s, today).map(w => [w.id, w.bal]));
 C.walletLine = (s, id, today) => C.replay(s[id], C.moves(s, id)[id] || [], today, true).line;
+/* The app can't look up what a bank gives, so it asks every three months if the rate is still right. rated = the day you last set or
+   confirmed it. Banks from before this was kept count from their last change. */
+C.RATE_DAYS = 90;
+C.rateDay = w => C.addDays(w.rated || C.iso(new Date(w.u)), C.RATE_DAYS);
+C.ratesDue = (s, today) => C.list(s, 'wallet').filter(w => w.rate && C.rateDay(w) <= today).sort((a, b) => a.name < b.name ? -1 : 1);
 /* What it would grow to if nothing goes in or out. */
 C.project = (w, bal, months) => {
   const r = (w.rate || 0) / 100 * (w.tax ? 0.8 : 1), n = w.cred === 'day' ? 365 : 12;
@@ -331,6 +336,7 @@ C.reminders = (s, now) => {
     const d = C.day(C.addDays(b.next, off)); d.setHours(9, 0, 0, 0);
     if (+d > now && +d < now + 45 * 864e5) out.push({ id: b.id + off, at: +d, name: b.name, due: b.next, title: b.name + (b.auto ? ' logs itself ' : ' is due ') + word, body: b.auto ? C.money(b.amt) + '. Check that the payment went through.' : b.amt ? 'Around ' + C.money(b.amt) : 'Tap to log it when it\'s paid' });
   }
+  for (const w of C.list(s, 'wallet')) if (w.rate) { const d = C.day(C.rateDay(w)); d.setHours(10, 0, 0, 0); if (+d > now && +d < now + 45 * 864e5) out.push({ id: 'rate' + w.id, at: +d, title: 'Is ' + w.name + ' still ' + w.rate + '% a year?', body: 'Banks change their rates. Check it on your bank\'s app, then tell TrackMeManny.' }); }
   return out.sort((a, b) => a.at - b.at).slice(0, 40);
 };
 

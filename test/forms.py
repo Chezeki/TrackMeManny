@@ -47,4 +47,13 @@ with sync_playwright() as p:
     # ---- the connection drops halfway through a sync
     g = app({'data': store(T('e1'))}); other(g, T('pc1', u=NEW)); g.evaluate("(old=>F.other=t=>{if(JSON.parse(t).t==='put')throw 'dropped';return old(t)})(F.other);0"); add(g, '50 lunch'); page(g, 'Phone and PC'); g.fill('#code', 'ABCDEFGHJKLMNPQR'); g.locator('#main form [type=submit]').click(); g.wait_for_timeout(1200)
     t('what already came over is saved', 'pc1' in recs(g), list(recs(g)))
+
+    # ---- a bank changes its rate
+    bank = {'id': 'w_b', 'u': 1.75e12, 'c': 1.75e12, 'k': 'wallet', 'name': 'Bank', 'rate': 4, 'cred': 'day', 'since': '2026-06-01', 'o': 3}; had = {'id': 'a0', 'u': 9, 'c': 9, 'k': 'tx', 't': 'adj', 'w': 'w_b', 'amt': 10000000, 'date': '2026-06-01'}
+    done = [{'id': 'b1', 'u': 5, 'k': 'budget', 'amt': 900000, 'from': '2026-12-01', 'to': '2027-02-01'}, {'id': 'l9', 'u': 5, 'k': 'bill', 'name': 'Gym', 'amt': 100, 'next': '2027-06-01', 'every': 'month', 'day': 1}, {**had, 'id': 'a1', 'w': 'w_cash', 'date': '2026-12-29'}]
+    g = app({'data': store(bank, had, *done)}, when='2026-12-30T10:00:00+08:00', wait=900); tick = lambda n=300: (g.clock.run_for(n), g.wait_for_timeout(60)); t('Home asks if the rate is still right', 'Is Bank still 4% a year?' in g.locator('#main').inner_text())
+    g.locator('.nudge button', has_text='Change').click(); tick(); fld(g, 'Interest, % a year').fill('8'); tick(); note = g.locator('dialog p.note').inner_text(); t('changing it says what happens to the interest first', 'gets worked out again' in note and 'stays the same' in note, note)
+    said = re.findall(r'₱[\d,.]*\d', note); bal = lambda: g.evaluate("(s=>Core.wallets(s,'2026-12-30').find(w=>w.id==='w_b'))(JSON.parse(F.data))"); before = bal(); g.locator('dialog [type=submit]').click(); tick(1500); a = bal(); money = lambda c: g.evaluate('c=>Core.money(c)', c)
+    t('  and what it said is what you get', [money(before['earned'] + before['pending']), money(a['earned'] + a['pending']), money(a['bal'])] == said and a['bal'] == before['bal'], (said, a)); t('  it stops asking', 'Is Bank still' not in g.locator('#main').inner_text() and recs(g)['w_b']['rated'] == '2026-12-30')
+    g = app({'data': store(bank, had, *done)}, when='2026-12-30T10:00:00+08:00', wait=900); g.locator('.nudge button', has_text='Yes').click(); tick(); r = recs(g)['w_b']; t('Yes keeps the rate and stops asking', (r['rate'], r['rated']) == (4, '2026-12-30') and 'Is Bank still' not in g.locator('#main').inner_text() and not g.errs, (r, g.errs))
 print(ok, 'passed,', bad, 'failed'); sys.exit(1 if bad else 0)
