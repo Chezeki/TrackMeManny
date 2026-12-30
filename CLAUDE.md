@@ -21,6 +21,7 @@ node test/trash.test.js   # recently deleted: bringing back, cleaning, wrong clo
 node build.js             # out/index.html is the clickable draft, out/app.html is the real app
 python3 test/screens.py   # run build.js first. A pretend phone and PC whose files, clock and other device go wrong (needs playwright)
 python3 test/forms.py     # run build.js first. Forms filled in odd ways, on the same pretend phone. Can run beside screens.py
+python3 test/more.py      # run build.js first. Closing forms halfway and fixing old mistakes. Can run beside the other two
 android/build.sh          # run build.js first. Makes an unsigned apk
 windows/build.sh          # run build.js first
 ```
