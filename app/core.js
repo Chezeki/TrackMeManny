@@ -442,7 +442,8 @@ C.findDate = (t, today) => {
   if ((m = t.match(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/)) && !/^(1\/[2348]|2\/3|3\/4)$/.test(m[0])) { const v = today.slice(0, 4) + '-' + pad(+m[1]) + '-' + pad(+m[2]), w = v > today ? (today.slice(0, 4) - 1) + v.slice(4) : v; if (realDay(w)) return { date: w, cut: m[0] }; }
   return { date: today };
 };
-const OWN = new RegExp('\\b(' + [...new Set([].concat(...Object.values(C.PLACES)).map(p => p.toLowerCase().replace(/[.]/g, '\\.')))].join('|') + '|transfer|deposit|move|cash|money|pera|my|to|in|into|sa|from|the|bank|atm|account|savings?|wallet|e-?wallet|ko|ng|na|and|for|on|of|today|please|funds?)\\b', 'g');
+const PAID_ON = /\b(condo|rent|upa|apartment|room|kwarto|dorm|boarding|bedspace|house|bahay|unit|hotel|resort|airbnb|booking|reservation|venue|security|down|lease)\b/;
+const OWN = new RegExp('\\b(' + [...new Set([].concat(...Object.values(C.PLACES)).map(p => p.toLowerCase().replace(/[.]/g, '\\.')))].join('|') + '|transfer|deposit|move|cash|money|pera|my|to|in|into|sa|from|the|bank|atm|account|savings?|ipon|7-?eleven|7-?11|wallet|e-?wallet|ko|ng|na|and|for|on|of|today|please|funds?)\\b', 'g');
 C.parse = (text, s, today, hour, lastWallet) => {
   let t = ' ' + text.replace(/\s+/g, ' ').trim() + ' '; if (!t.trim()) return null;
   let cashIn = false; t = t.replace(/\bcash ?-?in\b/i, () => { cashIn = true; return ' '; });
@@ -473,8 +474,9 @@ C.parse = (text, s, today, hour, lastWallet) => {
   const clean = x => x.replace(/\u0001+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.:–-]+|[\s,:–-]+$/g, '').replace(/\s(via|using|with|sa|from|to|on|in|thru)$/i, '').replace(/^(for|sa|via|using|from)\s/i, '').trim();
   const byName = n => ws.find(w => w.name.toLowerCase().replace(/[^a-z]/g, '') === n), def = byName('cash') || ws[0], w1 = found[0] && found[0].w;
   const base = { date: dt.date, amt: pick.c, w: (w1 || s[lastWallet] && !s[lastWallet].del && s[lastWallet] || def || {}).id };
-  /* "deposit 500" and "transfer 500 to maya" move your own money. "condo deposit 5000" pays for something, and so does "transfer fee 15". */
-  const verb = /\b(transfer|withdr[ae]w|deposit|move)\b/.exec(low), about = low.replace(/\u0001+/g, ' ').replace(OWN, ' ').replace(/[^a-z0-9ñ]/g, ''), paysFor = verb && !/^withdr/.test(verb[1]) && found.length < 2 && about && !/\b(to|into|sa)\s*\u0001/.test(low);
+  /* "deposit 500" and "transfer 500 to maya" move your own money. "condo deposit 5000" pays for something, and so does "transfer fee 15".
+     For a deposit, what it's for comes first, or it's a thing people pay a deposit on. "deposit 500 gcash mall" is only where it was done. */
+  const verb = /\b(transfer|withdr[ae]w|deposit|move)\b/.exec(low), rest = x => x.replace(/\u0001+/g, ' ').replace(OWN, ' ').replace(/[^a-z0-9ñ]/g, ''), about = verb && rest(verb[1] === 'deposit' && !PAID_ON.test(low) ? low.slice(0, verb.index) : low), paysFor = verb && !/^withdr/.test(verb[1]) && found.length < 2 && about && !/\b(to|into|sa)\s*\u0001/.test(low);
   const isMove = cashIn || (verb && !paysFor) || (found.length > 1 && /\b(to|papunta)\b|->/.test(between));
   if (isMove && ws.length > 1) {
     let a = found[0] && found[0].w, b = found[1] && found[1].w;
