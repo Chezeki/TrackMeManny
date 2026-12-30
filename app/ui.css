@@ -69,6 +69,7 @@ dialog header{position:sticky;top:0;background:var(--gf);color:#fff;display:flex
 dialog footer{position:sticky;bottom:0;background:var(--w);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px}dialog footer .btn:last-child{flex:1}dialog .ask{flex-wrap:wrap}.ask b{flex:1 0 100%}
 .amt{font-size:32px!important;font-weight:700;min-height:62px!important}
 .det{display:grid;grid-template-columns:2fr 3fr 44px;gap:8px}.det button{display:grid;place-items:center;color:var(--mut)}
+h2.sec>span,.st p{overflow-wrap:anywhere}.nm{overflow-wrap:anywhere}.nm+*{flex:none}
 .err{color:var(--red);font-size:15px;font-weight:600}.err:empty{display:none}
 #toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);background:var(--gb);color:#fff;border-radius:4px;padding:10px 12px 10px 16px;display:none;gap:14px;align-items:center;z-index:60;width:max-content;max-width:92vw;font-size:15px}#toast button{text-decoration:underline;font-weight:700;min-height:32px}
 .pic{max-width:100%;max-height:220px;border:1px solid var(--line)}

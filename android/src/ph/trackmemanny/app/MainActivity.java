@@ -123,11 +123,15 @@ public class MainActivity extends Activity {
     byte[] bytes(String t, String kind) throws IOException { return "xlsx".equals(kind) ? android.util.Base64.decode(t, android.util.Base64.DEFAULT) : t.getBytes("UTF-8"); }
     /** The records, then each receipt photo by itself, so a big backup never has to fit in memory. A photo that can't be read is left out. */
     void writeBackup(Uri u, String t, String ids) throws IOException, JSONException {
-        try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
-            if (o == null) throw new IOException("closed"); Writer w = new OutputStreamWriter(new BufferedOutputStream(o, 65536), "UTF-8"); w.write(t, 0, t.length() - 1); w.write(",\"photos\":{"); JSONArray l = new JSONArray(ids); boolean first = true;
+        /* Made in full on the side first. Opening the real one empties it, so a full phone must fail before that, not halfway. */
+        File side = new File(getCacheDir(), "backup.tmp"); try {
+        try (OutputStream o = new FileOutputStream(side)) {
+            Writer w = new OutputStreamWriter(new BufferedOutputStream(o, 65536), "UTF-8"); w.write(t, 0, t.length() - 1); w.write(",\"photos\":{"); JSONArray l = new JSONArray(ids); boolean first = true;
             for (int i = 0; i < l.length(); i++) { String id = l.getString(i), p; try { p = read(photo(id)); } catch (IOException e) { continue; } if (!p.startsWith("data:image/") || p.indexOf('"') >= 0 || p.indexOf('\\') >= 0) continue; if (!first) w.write(','); first = false; w.write('"' + id + "\":\""); w.write(p); w.write('"'); }
             w.write("}}"); w.flush();
         }
+        try (InputStream in = new FileInputStream(side); OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new IOException("closed"); byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); }
+        } finally { side.delete(); }
     }
     void writeTo(Uri u, byte[] t) throws IOException { try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new IOException("closed"); o.write(t); } }
 
