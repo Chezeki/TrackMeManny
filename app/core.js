@@ -429,10 +429,14 @@ const rawGuess = (s, note, hour) => {
 };
 const MONTH = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?', MD = new RegExp('\\b(' + MONTH + ')\\.? (\\d{1,2})\\b', 'i'), DM = new RegExp('\\b(\\d{1,2}) (' + MONTH + ')\\b', 'i'); /* whole names only, so 2 marlboro isn't March 2 */
 const MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+const WDAYS = ['sunday|sun|linggo', 'monday|mon|lunes', 'tuesday|tue|tues|martes', 'wednesday|wed|miyerkules', 'thursday|thu|thurs|huwebes', 'friday|fri|biyernes', 'saturday|sat|sabado'], LAST = new RegExp('\\b(?:last|noong|nung) (' + WDAYS.join('|') + ')\\b', 'i');
 C.findDate = (t, today) => {
   let m;
-  if ((m = t.match(/\b(yesterday|kahapon)\b/i))) return { date: C.addDays(today, -1), cut: m[0] };
+  if ((m = t.match(/\b(yesterday|kahapon|kagabi|last night)\b/i))) return { date: C.addDays(today, -1), cut: m[0] };
   if ((m = t.match(/\b(today|ngayon)\b/i))) return { date: today, cut: m[0] };
+  if ((m = t.match(/\b(\d{1,2}|a|an|one|two|three) days? ago\b/i))) return { date: C.addDays(today, -({ a: 1, an: 1, one: 1, two: 2, three: 3 }[m[1].toLowerCase()] || +m[1])), cut: m[0] };
+  /* "last friday" is the latest one before today. Only a day's name could be anything, like friday night drinks. */
+  if ((m = t.match(LAST))) { const i = WDAYS.findIndex(d => d.split('|').includes(m[1].toLowerCase())); return { date: C.addDays(today, -((C.day(today).getDay() - i + 6) % 7 + 1)), cut: m[0] }; }
   if ((m = t.match(MD)) || (m = t.match(DM))) {
     const a = isNaN(m[1]) ? [m[1], m[2]] : [m[2], m[1]], y = +today.slice(0, 4), mo = MON.indexOf(a[0].slice(0, 3).toLowerCase()) + 1, d = +a[1];
     if (d < 1 || d > new Date(y, mo, 0).getDate()) return { date: today };
@@ -488,8 +492,10 @@ C.parse = (text, s, today, hour, lastWallet) => {
     if (a && b && a !== b) return { k: 'tx', t: 'move', date: dt.date, amt: pick.c, w: a.id, w2: b.id, note: '' };
   }
   let dm;
+  /* "utang ni ana" is what Ana owes. "utang ko kay ana" is the other way. */
+  if ((dm = low.match(/\b(?:(?:may )?utang (?:(?:sakin|sa akin|sa ?'?kin) )?|umutang |inutang )(?:sakin |sa akin )?(?:ni|si) /))) return { k: 'debt', dir: 'owed', ...base, ...who(clean(cutWord(t, dm))) };
   if ((dm = low.match(/\b(lent|pinautang|pautang|pahiram|pinahiram)\b/)) || (dm = low.match(/\bowes( me)?\b/))) return { k: 'debt', dir: 'owed', ...base, ...who(clean(cutWord(t, dm))) };
-  if ((dm = low.match(/\b(i owe|owe|utang( ko)?( kay)?|borrowed|humiram|hiram)\b/))) return { k: 'debt', dir: 'owe', ...base, ...who(clean(cutWord(t, dm))) };
+  if ((dm = low.match(/\b(i owe|owe|umutang( ako)?( kay)?|inutang( ko)?( kay)?|utang( ko)?( kay)?|borrowed|humiram|hiram)\b/))) return { k: 'debt', dir: 'owe', ...base, ...who(clean(cutWord(t, dm))) };
   const note = clean(t);
   if (plus || /\b(allowance|baon|salary|sahod|sweldo|suweldo|received|refund|reimburse\w*|bigay|cashback)\b/.test(low) || /\bfrom (mom|dad|mama|papa|mommy|daddy|ate|kuya|lola|lolo|tita|tito)\b/.test(low))
     return { k: 'tx', t: 'in', ...base, note, allowance: /\b(allowance|baon)\b/.test(low) || undefined };
