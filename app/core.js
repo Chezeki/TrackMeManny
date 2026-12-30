@@ -352,6 +352,8 @@ C.billMonth = (s, ym, today) => {
 C.missing = (s, from, to) => C.list(s, 'tx').filter(x => x.miss && x.t === 'out' && !x.nb && x.date >= from && x.date <= to).reduce((n, x) => n + x.amt, 0);
 /* What an allowance period really cost you, after what others cover. */
 C.spentMine = (s, from, to) => { const p = C.paidBack(s); return C.list(s, 'tx').filter(x => x.t === 'out' && x.date >= from && x.date <= to).reduce((n, x) => n + C.mine(x, p), 0); };
+/* What went into savings goals in that time. The allowance counts it as used, so lists of it say so too. */
+C.savedIn = (s, from, to) => C.list(s, 'save').filter(x => s[x.goal] && !s[x.goal].del && x.date >= from && x.date <= to).reduce((n, x) => n + x.amt, 0);
 C.budgetNow = (s, today) => C.list(s, 'budget').filter(b => b.from <= today && today <= b.to).sort((a, b) => a.from < b.from ? 1 : a.from > b.from ? -1 : b.u - a.u)[0] || null;
 C.safe = (s, today) => {
   const b = C.budgetNow(s, today); if (!b) return null;
