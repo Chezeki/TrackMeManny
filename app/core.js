@@ -394,7 +394,7 @@ const DICT = [
   [/\b(merienda|snacks?|chips|siomai|kwek|turon|bread)\b/, 'Food', 'Snacks'], [/\b(coffee|kape|starbucks|matcha|latte|cafe)\b/, 'Food', 'Cafe / Coffee'],
   [/\b(c2|milk ?tea|soda|coke|juice|water bottle|energy drink|monster|sola|pocari)\b/, 'Food', 'Drink'],
   [/\b(meralco|melarco\w*|electric\w*|kuryente)\b/, 'Bills', 'Electricity Bill'], [/\b(water bill|maynilad|manila water)\b/, 'Bills', 'Water Bill'], [/\b(wi-?fi|internet|pldt|converge)\b/, 'Bills', 'Wifi'],
-  [/\b(load|data|globe|smart|dito)\b/, 'Bills', 'Data/Mobile Network'], [/\b(rent|upa|condo dues)\b/, 'Bills', 'Rent / Apartment'],
+  [/\b(load|data|globe|smart|dito)\b/, 'Bills', 'Data/Mobile Network'], [/\b(rent|upa|condo dues|(?:condo|apartment|rental|room|dorm|house) deposit)\b/, 'Bills', 'Rent / Apartment'],
   [/\b(grab ?food|foodpanda|jollibee|jabee|mcdo\w*|kfc|mang inasal|chowking|ribshack|samgyup\w*|ramen|pizza|burger)\b/, 'Food', null],
   [/\b(grab|indrive|angkas|joyride|taxi)\b/, 'Transport', 'Grab/Indrive'], [/\b(jeep\w*|tricycle|trike)\b/, 'Transport', 'Jeep'], [/\b(lrt|mrt|beep)\b/, 'Transport', 'LRT/MRT'], [/\b(bus)\b/, 'Transport', 'Bus Tickets'],
   [/\b(grocer\w*|puregold|sm market|palengke|alfamart|7-?11|7-?eleven)\b/, 'Groceries', 'Ingredients/Seasonings'],
@@ -442,6 +442,7 @@ C.findDate = (t, today) => {
   if ((m = t.match(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/)) && !/^(1\/[2348]|2\/3|3\/4)$/.test(m[0])) { const v = today.slice(0, 4) + '-' + pad(+m[1]) + '-' + pad(+m[2]), w = v > today ? (today.slice(0, 4) - 1) + v.slice(4) : v; if (realDay(w)) return { date: w, cut: m[0] }; }
   return { date: today };
 };
+const OWN = new RegExp('\\b(' + [...new Set([].concat(...Object.values(C.PLACES)).map(p => p.toLowerCase().replace(/[.]/g, '\\.')))].join('|') + '|transfer|deposit|move|cash|money|pera|my|to|in|into|sa|from|the|bank|atm|account|savings?|wallet|e-?wallet|ko|ng|na|and|for|on|of|today|please|funds?)\\b', 'g');
 C.parse = (text, s, today, hour, lastWallet) => {
   let t = ' ' + text.replace(/\s+/g, ' ').trim() + ' '; if (!t.trim()) return null;
   let cashIn = false; t = t.replace(/\bcash ?-?in\b/i, () => { cashIn = true; return ' '; });
@@ -472,11 +473,13 @@ C.parse = (text, s, today, hour, lastWallet) => {
   const clean = x => x.replace(/\u0001+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.:–-]+|[\s,:–-]+$/g, '').replace(/\s(via|using|with|sa|from|to|on|in|thru)$/i, '').replace(/^(for|sa|via|using|from)\s/i, '').trim();
   const byName = n => ws.find(w => w.name.toLowerCase().replace(/[^a-z]/g, '') === n), def = byName('cash') || ws[0], w1 = found[0] && found[0].w;
   const base = { date: dt.date, amt: pick.c, w: (w1 || s[lastWallet] && !s[lastWallet].del && s[lastWallet] || def || {}).id };
-  const isMove = cashIn || /\b(transfer|withdr[ae]w|deposit|move)\b/.test(low) || (found.length > 1 && /\b(to|papunta)\b|->/.test(between));
+  /* "deposit 500" and "transfer 500 to maya" move your own money. "condo deposit 5000" pays for something, and so does "transfer fee 15". */
+  const verb = /\b(transfer|withdr[ae]w|deposit|move)\b/.exec(low), about = low.replace(/\u0001+/g, ' ').replace(OWN, ' ').replace(/[^a-z0-9ñ]/g, ''), paysFor = verb && !/^withdr/.test(verb[1]) && found.length < 2 && about && !/\b(to|into|sa)\s*\u0001/.test(low);
+  const isMove = cashIn || (verb && !paysFor) || (found.length > 1 && /\b(to|papunta)\b|->/.test(between));
   if (isMove && ws.length > 1) {
     let a = found[0] && found[0].w, b = found[1] && found[1].w;
     if (/withdr/.test(low)) { a = [a, b].find(x => x && x !== def) || ws.find(x => x !== def); b = def; }
-    else if ((cashIn || /deposit/.test(low)) && a && !b) { b = a; a = def === b ? ws.find(x => x !== b) : def; }
+    else if ((cashIn || /deposit/.test(low)) && a && !b) { /* "deposit 500 cash" takes the cash somewhere */ if (a === def && !/\bto\s*\u0001/.test(low)) b = ws.find(x => x !== a); else { b = a; a = def === b ? ws.find(x => x !== b) : def; } }
     else if (a && !b) { if (/\bto\s*\u0001/.test(low)) { b = a; a = ws.find(x => x !== b); } else b = ws.find(x => x !== a); }
     else if (!a) { a = ws.find(x => x !== def); b = def; if (cashIn || /deposit/.test(low)) [a, b] = [b, a]; }
     /* "to maya from gcash" says it backwards. */ else if (/\u0001[^\u0001]*\bfrom\s*\u0001/.test(low)) [a, b] = [b, a];
