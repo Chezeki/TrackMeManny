@@ -82,7 +82,7 @@ with sync_playwright() as p:
     late = store({'id': 'b', 'u': 5, 'k': 'budget', 'amt': 310000, 'from': '2026-12-01', 'to': '2026-12-31'}, T('n1', 5000, '2026-12-28'))
     for pc in (0, 1):
         g = app({'data': late}, pc=pc, when='2026-12-28T23:58:00+08:00'); a = g.locator('#main .cells').inner_text(); g.clock.run_for(4 * 60000); b = g.locator('#main .cells').inner_text(); t('left open past midnight: Home moves to the new day', '4 days' in a and '3 days' in b, b[:60])
-    g = app({'data': late}, when='2026-12-28T23:58:00+08:00'); g.click('#plus'); g.locator('#ring button', has_text='Expense').click(); g.locator('dialog .amt').fill('77'); g.clock.run_for(4 * 60000); g.locator('dialog button[aria-label=Close]').click(); g.clock.run_for(60000); t('  also with a form open at midnight', '3 days' in g.locator('#main .cells').inner_text())
+    g = app({'data': late}, when='2026-12-28T23:58:00+08:00'); g.click('#plus'); g.locator('#ring button', has_text='Expense').click(); g.locator('dialog .amt').fill('77'); g.clock.run_for(4 * 60000); g.locator('dialog button[aria-label=Close]').click(); g.click("text=Don't save"); g.clock.run_for(60000); t('  also with a form open at midnight', '3 days' in g.locator('#main .cells').inner_text())
 
     # ---- nothing in it yet, and tapping fast
     g = app(); page(g, 'Monthly recap'); x = g.locator('#main').inner_text() + g.locator('#fx').inner_text(); t('Monthly recap with no records', 'Invalid' not in x and 'undefined' not in x, x[:80]); g.click('text=See the year'); g.wait_for_timeout(100); t('  See the year', not g.errs, g.errs)
